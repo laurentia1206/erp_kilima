@@ -14,6 +14,7 @@ from apps.tresorerie.serializers import CaisseSerializer
 from apps.tresorerie.models import SessionCaisse
 from apps.tresorerie.serializers import SessionCaisseSerializer
 from apps.tresorerie.models import MouvementCaisse
+from apps.tresorerie.models import ControleCaisse
 from apps.tresorerie.serializers import MouvementCaisseSerializer
 from apps.tresorerie.models import Transfert
 from apps.tresorerie.serializers import TransfertSerializer
@@ -148,7 +149,22 @@ def _rapport_z(sess: SessionCaisse, caisse: Caisse) -> dict:
         "ecart": {"USD": float(sess.ecart_usd or 0), "CDF": float(sess.ecart_cdf or 0)},
         "billetage": sess.billetage_cloture,
         "commentaire": sess.commentaire_cloture,
+        "controles": _controles_session(sess.id),
     }
+
+
+def _controles_session(session_id) -> list:
+    """Billetage d'ouverture et contrôles de caisse de la session, datés."""
+    noms = dict(Utilisateur.objects.values_list("id", "nom"))
+    return [{"type": c.type,
+             "date": c.date_controle.isoformat() if c.date_controle else None,
+             "par": noms.get(c.par),
+             "theorique": {"USD": float(c.theorique_usd), "CDF": float(c.theorique_cdf)},
+             "physique": {"USD": float(c.physique_usd), "CDF": float(c.physique_cdf)},
+             "ecart": {"USD": float(c.ecart_usd), "CDF": float(c.ecart_cdf)},
+             "billetage": c.billetage, "commentaire": c.commentaire}
+            for c in ControleCaisse.objects.filter(session_id=session_id)
+            .order_by("date_controle")]
 
 
 class CaisseViewSet(MetierModelViewSet):
@@ -250,16 +266,86 @@ class CaisseViewSet(MetierModelViewSet):
         if _session_ouverte(caisse_id):
             return refus({"detail": "Une session de caisse est déjà ouverte."}, status=409)
         payload = request.data or {}
+        # Billetage d'ouverture facultatif : s'il est fourni, il doit
+        # correspondre exactement au fond initial déclaré, devise par devise.
+        for devise, cle_bill, cle_fond in (("USD", "billetage_usd", "fond_initial_usd"),
+                                           ("CDF", "billetage_cdf", "fond_initial_cdf")):
+            err = _verif_billetage(payload.get(cle_bill), payload.get(cle_fond, 0) or 0,
+                                   f"Billetage {devise} ({{total}}) ≠ fond initial ({{montant}}).")
+            if err:
+                return refus({"detail": err}, status=400)
         sess = SessionCaisse.objects.create(
             caisse_id=caisse_id, ouvert_par=request.user.id,
             fond_initial_usd=payload.get("fond_initial_usd", 0),
             fond_initial_cdf=payload.get("fond_initial_cdf", 0),
             statut="ouverte", date_ouverture=services.maintenant())
+        if payload.get("billetage_usd") or payload.get("billetage_cdf"):
+            ControleCaisse.objects.create(
+                societe_id=caisse.societe_id, caisse_id=caisse_id, session_id=sess.id,
+                type="ouverture", date_controle=services.maintenant(), par=request.user.id,
+                theorique_usd=payload.get("fond_initial_usd", 0) or 0,
+                theorique_cdf=payload.get("fond_initial_cdf", 0) or 0,
+                physique_usd=payload.get("fond_initial_usd", 0) or 0,
+                physique_cdf=payload.get("fond_initial_cdf", 0) or 0,
+                billetage={"USD": payload.get("billetage_usd"),
+                           "CDF": payload.get("billetage_cdf")})
         services.enregistrer_audit(request.user.id, "OUVERTURE_CAISSE", "session_caisse",
                                    sess.id, None,
                                    {"fond_usd": payload.get("fond_initial_usd", 0),
-                                    "fond_cdf": payload.get("fond_initial_cdf", 0)})
+                                    "fond_cdf": payload.get("fond_initial_cdf", 0),
+                                    "billetage": bool(payload.get("billetage_usd")
+                                                      or payload.get("billetage_cdf"))})
         return Response({"id": str(sess.id), "statut": "ouverte"}, status=201)
+
+
+    @action(detail=True, methods=['post'])
+    def controle(self, request, caisse_id):
+        """Contrôle de caisse en cours de session : comptage physique tracé,
+        écart contre le théorique du moment, sans clôturer la session."""
+        caisse, _ = _caisse_ou_404(request, caisse_id)
+        if not caisse:
+            return refus({"detail": "Caisse introuvable."}, status=404)
+        sess = _session_ouverte(caisse_id)
+        if not sess:
+            return refus({"detail": "Aucune session ouverte à contrôler."}, status=409)
+        payload = request.data or {}
+        physique_usd = float(payload.get("physique_usd", 0) or 0)
+        physique_cdf = float(payload.get("physique_cdf", 0) or 0)
+        for devise, bill, phys in (("USD", payload.get("billetage_usd"), physique_usd),
+                                   ("CDF", payload.get("billetage_cdf"), physique_cdf)):
+            if bill:
+                total_bill = sum(float(c) * float(n) for c, n in bill.items() if n)
+                if abs(total_bill - float(phys)) > 0.01:
+                    return refus({"detail": f"Billetage {devise} ({total_bill}) ≠ physique "
+                                               f"déclaré ({phys})."}, status=400)
+        theorique = _soldes(sess)
+        th_usd, th_cdf = theorique.get("USD", 0.0), theorique.get("CDF", 0.0)
+        ecart_usd = round(physique_usd - th_usd, 2)
+        ecart_cdf = round(physique_cdf - th_cdf, 2)
+        if (abs(ecart_usd) > 0.01 or abs(ecart_cdf) > 0.01) \
+                and not (payload.get("commentaire") or "").strip():
+            return refus({"detail": "Un écart est constaté : une explication est "
+                                       "obligatoire pour enregistrer ce contrôle."},
+                         status=400)
+        seuil = float(services.get_parametre("caisse.ecart_max_usd", caisse.societe_id, "5")
+                      or 5)
+        ctrl = ControleCaisse.objects.create(
+            societe_id=caisse.societe_id, caisse_id=caisse_id, session_id=sess.id,
+            type="controle", date_controle=services.maintenant(), par=request.user.id,
+            theorique_usd=th_usd, theorique_cdf=th_cdf,
+            physique_usd=physique_usd, physique_cdf=physique_cdf,
+            ecart_usd=ecart_usd, ecart_cdf=ecart_cdf,
+            billetage={"USD": payload.get("billetage_usd"),
+                       "CDF": payload.get("billetage_cdf")},
+            commentaire=(payload.get("commentaire") or "").strip() or None)
+        services.enregistrer_audit(request.user.id, "CONTROLE_CAISSE", "controle_caisse",
+                                   ctrl.id, None,
+                                   {"caisse": caisse.libelle, "ecart_usd": ecart_usd,
+                                    "ecart_cdf": ecart_cdf})
+        return Response({"id": str(ctrl.id),
+                         "theorique": {"USD": th_usd, "CDF": th_cdf},
+                         "ecart": {"USD": ecart_usd, "CDF": ecart_cdf},
+                         "alerte_dfi": abs(ecart_usd) > seuil}, status=201)
 
 
     @action(detail=True, methods=['get'])
@@ -439,7 +525,8 @@ class CaisseViewSet(MetierModelViewSet):
                          "fond_initial_usd": float(sess.fond_initial_usd),
                          "fond_initial_cdf": float(sess.fond_initial_cdf),
                          "soldes": {k: round(v, 2) for k, v in soldes.items()},
-                         "mouvements": lignes})
+                         "mouvements": lignes,
+                         "controles": _controles_session(sess.id)})
 
 
     @action(detail=True, methods=['post'])

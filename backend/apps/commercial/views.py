@@ -23,6 +23,7 @@ from apps.commercial.serializers import ListePrixSerializer
 from apps.commercial.models import PointVente
 from apps.commercial.serializers import PointVenteSerializer
 
+import re
 from datetime import date
 
 from django.db import transaction
@@ -1538,11 +1539,18 @@ class PointDeVenteViewSet(MetierViewSet):
         sid = _societe_param(request)
         _acces(request, sid, ROLES_POS)
         cats = [c for c in Article.objects.filter(societe_id=sid, actif=True,
-                                                  nature="marchandise",
+                                                  nature__in=NATURES_VENTE,
                                                   categorie__isnull=False)
                 .values_list("categorie", flat=True).distinct() if c]
+        from core.models import Parametre
         out = {"taux_cdf": _taux_cdf(date.today()), "categories": sorted(cats),
-               "date": date.today().isoformat()}
+               "date": date.today().isoformat(),
+               # Verrouillage de l'écran : le vendeur a-t-il défini son code PIN ?
+               "pin_defini": Parametre.objects.filter(
+                   cle=f"pos.pin.{request.user.id}").exists(),
+               # Plafond d'encaisse conseillé (USD équivalent) ; 0 = sans plafond.
+               "plafond_usd": float(services.get_parametre(
+                   "caisse.plafond_usd", sid, "0") or 0)}
         principale = Caisse.objects.filter(societe_id=sid, est_principale=True,
                                            actif=True).first()
         if principale:
@@ -1563,6 +1571,49 @@ class PointDeVenteViewSet(MetierViewSet):
                                  "fond_cdf": float(sess.fond_initial_cdf) if sess else None,
                                  "soldes": _soldes(sess) if sess else None}
         return Response(out)
+
+
+    @action(detail=False, methods=['post'])
+    def pin(self, request):
+        """Définit (ou remplace) le code PIN de verrouillage POS de l'utilisateur."""
+        import bcrypt
+        from core.models import Parametre
+        sid = _societe_param(request)
+        _acces(request, sid, ROLES_POS)
+        pin = str((request.data or {}).get("pin") or "")
+        if not re.fullmatch(r"\d{4,6}", pin):
+            return refus({"detail": "Le code PIN doit comporter 4 à 6 chiffres."},
+                         status=422)
+        cle = f"pos.pin.{request.user.id}"
+        valeur = bcrypt.hashpw(pin.encode(), bcrypt.gensalt()).decode()
+        p = Parametre.objects.filter(cle=cle).first()
+        if p:
+            p.valeur = valeur
+            p.save(update_fields=["valeur"])
+        else:
+            Parametre.objects.create(cle=cle, valeur=valeur, type_valeur="texte",
+                                     description="Code PIN de verrouillage POS (haché)")
+        services.enregistrer_audit(request.user.id, "UPDATE", "utilisateur",
+                                   request.user.id, None, {"pos_pin": "défini"})
+        return Response({"ok": True})
+
+
+    @action(detail=False, methods=['post'])
+    def deverrouiller(self, request):
+        """Vérifie le code PIN de l'utilisateur connecté pour déverrouiller le POS."""
+        import bcrypt
+        from core.models import Parametre
+        sid = _societe_param(request)
+        _acces(request, sid, ROLES_POS)
+        pin = str((request.data or {}).get("pin") or "")
+        p = Parametre.objects.filter(cle=f"pos.pin.{request.user.id}").first()
+        if not p:
+            return refus({"detail": "Aucun code PIN défini. Définissez-le d'abord."},
+                         status=409)
+        if not re.fullmatch(r"\d{4,6}", pin) \
+                or not bcrypt.checkpw(pin.encode(), p.valeur.encode()):
+            return refus({"detail": "Code PIN incorrect."}, status=403)
+        return Response({"ok": True})
 
 
     @action(detail=False, methods=['post'])

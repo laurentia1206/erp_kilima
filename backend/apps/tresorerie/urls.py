@@ -16,6 +16,7 @@ urlpatterns = [
     path("caisse/<uuid:caisse_id>/mouvement", caisse_views.CaisseViewSet.as_view({'post': 'mouvement'}, http_method_names=['post', 'options'], detail=True, basename='caisse')),
     path("caisse/<uuid:caisse_id>/operation", caisse_views.CaisseViewSet.as_view({'post': 'operation'}, http_method_names=['post', 'options'], detail=True, basename='caisse')),
     path("caisse/<uuid:caisse_id>/journal", caisse_views.CaisseViewSet.as_view({'get': 'journal'}, http_method_names=['get', 'options'], detail=True, basename='caisse')),
+    path("caisse/<uuid:caisse_id>/controle", caisse_views.CaisseViewSet.as_view({'post': 'controle'}, http_method_names=['post', 'options'], detail=True, basename='caisse')),
     path("caisse/<uuid:caisse_id>/cloturer", caisse_views.CaisseViewSet.as_view({'post': 'cloturer'}, http_method_names=['post', 'options'], detail=True, basename='caisse')),
     path("transferts", caisse_views.TransfertViewSet.as_view({'get': 'list', 'post': 'create'}, http_method_names=['get', 'post', 'options'], detail=False, basename='transfert')),
     path("transferts/<uuid:transfert_id>/valider", caisse_views.TransfertViewSet.as_view({'post': 'valider'}, http_method_names=['post', 'options'], detail=True, basename='transfert')),

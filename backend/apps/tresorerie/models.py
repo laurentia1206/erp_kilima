@@ -55,6 +55,31 @@ class SessionCaisse(models.Model):
         db_table = "session_caisse"
 
 
+class ControleCaisse(models.Model):
+    """Comptage d'espèces tracé : billetage d'ouverture (`type` = ouverture)
+    ou contrôle de caisse en cours de session (`type` = controle). La
+    clôture, elle, reste portée par SessionCaisse."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    societe_id = models.UUIDField()
+    caisse_id = models.UUIDField()
+    session_id = models.UUIDField()
+    type = models.CharField(max_length=16, default="controle")
+    date_controle = models.DateTimeField(null=True, blank=True)
+    par = models.UUIDField(null=True, blank=True)
+    theorique_usd = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    theorique_cdf = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    physique_usd = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    physique_cdf = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    ecart_usd = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    ecart_cdf = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    billetage = models.JSONField(null=True, blank=True)
+    commentaire = models.CharField(max_length=255, null=True, blank=True)
+
+    class Meta:
+        managed = True
+        db_table = "controle_caisse"
+
+
 class MouvementCaisse(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     caisse_id = models.UUIDField()

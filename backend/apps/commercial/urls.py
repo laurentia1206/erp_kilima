@@ -32,6 +32,8 @@ urlpatterns = [
     path("commercial/pos/ticket/<uuid:facture_id>", commercial_views.PointDeVenteViewSet.as_view({'get': 'ticket'}, http_method_names=['get', 'options'], detail=True, basename='point_de_vente')),
     path("commercial/pos/retour", commercial_views.PointDeVenteViewSet.as_view({'post': 'retour'}, http_method_names=['post', 'options'], detail=False, basename='point_de_vente')),
     path("commercial/pos/rapport", commercial_views.PointDeVenteViewSet.as_view({'get': 'rapport'}, http_method_names=['get', 'options'], detail=False, basename='point_de_vente')),
+    path("commercial/pos/pin", commercial_views.PointDeVenteViewSet.as_view({'post': 'pin'}, http_method_names=['post', 'options'], detail=False, basename='point_de_vente')),
+    path("commercial/pos/deverrouiller", commercial_views.PointDeVenteViewSet.as_view({'post': 'deverrouiller'}, http_method_names=['post', 'options'], detail=False, basename='point_de_vente')),
     path("ventes/devis", ventes_views.DevisViewSet.as_view({'get': 'list', 'post': 'create'}, http_method_names=['get', 'post', 'options'], detail=False, basename='devis')),
     path("ventes/devis/<uuid:devis_id>", ventes_views.DevisViewSet.as_view({'get': 'retrieve', 'put': 'update'}, http_method_names=['get', 'put', 'options'], detail=True, basename='devis')),
     path("ventes/devis/<uuid:devis_id>/envoyer", ventes_views.DevisViewSet.as_view({'post': 'envoyer'}, http_method_names=['post', 'options'], detail=True, basename='devis')),
