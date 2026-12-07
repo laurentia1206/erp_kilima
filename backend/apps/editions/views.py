@@ -135,10 +135,19 @@ def pdf(spec,soc):
         # Bande d'identité sur toute la largeur, accent teal fin dessous.
         c.setFillColor(couleur(INK));c.rect(0,h-10,w,10,fill=1,stroke=0)
         c.setFillColor(couleur(TEAL));c.rect(0,h-13,w,3,fill=1,stroke=0)
+        # Emblème Kilima 360 : la colline dans son anneau, à gauche du nom.
+        cx,cy,k=52,h-59,0.3056
+        c.setStrokeColor(couleur(TEAL));c.setLineWidth(2.4)
+        c.arc(cx-11,cy-11,cx+11,cy+11,90,-255)
+        c.setFillColor(couleur(TEAL));c.circle(cx,cy+11,1.6,fill=1,stroke=0)
+        colline=c.beginPath()
+        for ix,(px,py) in enumerate([(29,68),(44,40),(52,51),(61,36),(75,68)]):
+            (colline.moveTo if ix==0 else colline.lineTo)(cx+(px-50)*k,cy-(py-50)*k)
+        colline.close();c.setFillColor(couleur(NAVY));c.drawPath(colline,fill=1,stroke=0)
         company=p(soc['nom'],ParagraphStyle('Société',parent=bold,fontSize=14,leading=17,spaceBefore=0))
-        _,ch=company.wrap(w-200,42);company.drawOn(c,40,h-46-ch)
+        _,ch=company.wrap(w-230,42);company.drawOn(c,72,h-46-ch)
         c.setFont('Edition',8);c.setFillColor(couleur(GRAY))
-        if soc['ville']: c.drawString(40,h-74,soc['ville'][:60])
+        if soc['ville']: c.drawString(72,h-74,soc['ville'][:60])
         c.drawRightString(w-40,h-48,'Édité le '+datetime.now().strftime('%d/%m/%Y à %H:%M'))
         if spec.get('reference'):
             c.setFillColor(couleur(NAVY));c.setFont('EditionBold',9);c.drawRightString(w-40,h-62,spec['reference'][:48])
@@ -146,7 +155,8 @@ def pdf(spec,soc):
         c.line(40,40,w-40,40)
         foot=p(soc['references'] or soc['nom'],ParagraphStyle('Footer',parent=normal,fontSize=6.5,leading=9))
         _,fh=foot.wrap(w-150,28);foot.drawOn(c,40,32-fh)
-        c.setFont('Edition',7);c.drawRightString(w-40,23,f'Page {d.page}');c.restoreState()
+        c.setFont('Edition',7);c.drawRightString(w-40,23,f'Page {d.page}')
+        c.setFont('Edition',6.5);c.drawCentredString(w/2,23,'Kilima 360');c.restoreState()
     # Titre du document : bande sombre pleine largeur, texte blanc centré —
     # le style des modèles FC de la direction.
     bande_titre=ParagraphStyle('BandeTitre',parent=bold,fontName='EditionBold',fontSize=13.5,leading=17,

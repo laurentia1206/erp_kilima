@@ -4,6 +4,7 @@ import { loadRuntime, type Bridge, type Snapshot } from '../lib/runtime';
 import { VIEWS } from '../lib/views';
 import { Login } from './login';
 import { Home } from './home';
+import { Kilima360Mark } from './logo';
 import { BusinessScreen, BUSINESS_VIEWS } from './business';
 
 const EMPTY: Snapshot = { user: null, companies: [], companyId: null, view: 'accueil', title: 'Accueil', subtitle: '', groups: [] };
@@ -77,7 +78,7 @@ export function ERP() {
       <a className="skip-link" href="#main-content">Aller au contenu</a>
       <button id="sidebar-backdrop" className={`sidebar-backdrop${mobile ? '' : ' hidden'}`} aria-label="Fermer le menu" onClick={() => setMobile(false)} />
       <aside id="sidebar" className="sidebar" aria-label="Navigation principale" inert={smallScreen && !mobile}>
-        <div className="sidebar-logo"><div className="logo-icon"><i className="ti ti-building-bank" aria-hidden="true" /></div><div><div className="logo-title">KILIMA HOLDINGS</div><div className="logo-sub">Espace de gestion du groupe</div></div></div>
+        <div className="sidebar-logo"><div className="logo-icon"><Kilima360Mark size={34} light /></div><div><div className="logo-title">KILIMA 360</div><div className="logo-sub">ERP du groupe Kilima Holdings</div></div></div>
         <div className="nav-search-wrap"><label htmlFor="nav-search" className="sr-only">Rechercher un module</label><input id="nav-search" ref={searchRef} type="search" placeholder="Rechercher un module…" autoComplete="off" value={search} onChange={event => setSearch(event.target.value)} /><kbd>Ctrl K</kbd></div>
         <nav id="sidebar-nav" aria-label="Modules">{groups.map(group => <div key={group.name} className={`nav-group${shownGroup === group.name ? '' : ' collapsed'}`}>
           <button type="button" className="nav-group-hdr" data-toggle={group.name} aria-expanded={shownGroup === group.name} onClick={() => setOpenGroup(shownGroup === group.name ? null : group.name)}>{group.name}<i className="ti ti-chevron-down chev" aria-hidden="true" /></button>

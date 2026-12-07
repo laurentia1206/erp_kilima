@@ -24,7 +24,7 @@
     if(extra.navigated && me) {
       const url='/espace/'+activeView;
       if(location.pathname!==url)history.pushState(null,'',url);
-      document.title=snapshot().title+' · KILIMA HOLDINGS';
+      document.title=snapshot().title+' · Kilima 360';
     }
     window.dispatchEvent(new CustomEvent('kilima:state',{detail:snapshot(extra)}));
   }
@@ -75,7 +75,7 @@
       // jamais empêcher la déconnexion ni déconnecter une future session.
       const auth=token;
       if(auth)fetch(API+'/auth/logout',{method:'POST',headers:{Authorization:'Bearer '+auth},keepalive:true}).catch(()=>{});
-      logout();history.replaceState(null,'','/');document.title='ERP KILIMA HOLDINGS';
+      logout();history.replaceState(null,'','/');document.title='Kilima 360';
     },
     async navigate(view,group){
       if(navigationBusy||!me)return;

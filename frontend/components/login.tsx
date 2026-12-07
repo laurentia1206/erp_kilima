@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import type { Bridge } from '../lib/runtime';
+import { Kilima360Mark } from './logo';
 
 export function Login({ bridge, loadError }: { bridge: Bridge | null; loadError: string }) {
   const [email, setEmail] = useState('');
@@ -16,14 +17,14 @@ export function Login({ bridge, loadError }: { bridge: Bridge | null; loadError:
     finally { setBusy(false); }
   }
   return <div id="login">
-    <div className="login-intro"><div className="brand-eyebrow">KILIMA HOLDINGS · ESPACE DE GESTION</div>
+    <div className="login-intro"><div className="brand-eyebrow">GROUPE KILIMA HOLDINGS</div>
       <h2>Vos sociétés.<br />Une vision commune.</h2>
       <p>Les finances, les équipes et les opérations du groupe réunies dans votre espace de travail.</p>
       <div className="login-domains"><span>Finance & trésorerie</span><span>Commerce & stocks</span><span>Opérations & services</span></div>
       <div className="login-baseline">Un outil de travail au service de vos métiers.</div>
     </div>
-    <div className="login-box"><div className="login-logo"><i className="ti ti-building-bank" aria-hidden="true" /></div>
-      <h1>KILIMA HOLDINGS</h1><div className="sub">Système intégré de gestion — Connexion</div>
+    <div className="login-box"><div className="login-logo"><Kilima360Mark size={40} /></div>
+      <h1>KILIMA 360</h1><div className="sub">L&rsquo;ERP du groupe Kilima Holdings — Connexion</div>
       <form onSubmit={submit} aria-busy={busy}>
         <div className="form-group"><label className="form-label" htmlFor="email">Email professionnel</label><input id="email" className="form-input" type="email" autoComplete="username" required value={email} onChange={event => setEmail(event.target.value)} /></div>
         <div className="form-group"><label className="form-label" htmlFor="password">Mot de passe</label><input id="password" className="form-input" type="password" autoComplete="current-password" required value={password} onChange={event => setPassword(event.target.value)} /></div>

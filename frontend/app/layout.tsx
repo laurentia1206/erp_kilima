@@ -6,10 +6,10 @@ export const metadata: Metadata = {
   metadataBase: new URL(process.env.APP_URL || (process.env.NODE_ENV === 'production'
     ? 'https://kilimaholdings.com'
     : 'http://127.0.0.1:3000')),
-  title: 'ERP KILIMA HOLDINGS',
-  description: 'Espace de gestion des sociétés Kilima Holdings',
+  title: 'Kilima 360',
+  description: 'Kilima 360 — l’ERP du groupe Kilima Holdings',
   robots: { index: false, follow: false },
-  appleWebApp: { capable: true, title: 'Kilima ERP', statusBarStyle: 'default' },
+  appleWebApp: { capable: true, title: 'Kilima 360', statusBarStyle: 'default' },
   icons: { apple: '/icons/apple-touch-icon.png' },
 };
 export const viewport: Viewport = {

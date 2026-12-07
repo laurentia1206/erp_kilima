@@ -4,9 +4,9 @@ import type { MetadataRoute } from 'next';
 // l'écran d'accueil »). Nécessite le HTTPS en production.
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'ERP KILIMA HOLDINGS',
-    short_name: 'Kilima ERP',
-    description: 'Espace de gestion des sociétés Kilima Holdings',
+    name: 'Kilima 360 — ERP Kilima Holdings',
+    short_name: 'Kilima 360',
+    description: 'Kilima 360 — l’ERP du groupe Kilima Holdings',
     start_url: '/',
     display: 'standalone',
     orientation: 'portrait',

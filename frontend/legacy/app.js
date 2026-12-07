@@ -6935,7 +6935,7 @@ function printFicheCourse(c) {
         <div class="sig"><b>Pour la direction</b><div class="l">Nom, date & signature</div></div>
       </div>
     </div>
-    <div class="ft">Document généré par l'ERP KILIMA HOLDINGS — ${new Date().toLocaleDateString("fr-FR")}</div>
+    <div class="ft">Document généré par Kilima 360 — ERP du groupe KILIMA HOLDINGS — ${new Date().toLocaleDateString("fr-FR")}</div>
   </body></html>`);
   w.document.close(); w.focus(); setTimeout(() => w.print(), 300);
 }
