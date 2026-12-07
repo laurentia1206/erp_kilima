@@ -50,6 +50,12 @@
 .business-line-card > legend { font-size: 12px; font-weight: 600; color: var(--text2); padding: 0 4px; }
 .business-line-card > .business-form-grid { flex: 1 1 340px; min-width: 0; }
 .business-line-card > .btn { margin: 18px 0; }
+/* POS : le panier reste en vue (total + Paiement toujours visibles),
+   seule la liste des articles défile. */
+.pos-grid { align-items: start; }
+.pos-grid > section.card:last-child { position: sticky; top: 8px; max-height: calc(100dvh - 130px); overflow-y: auto; }
+.pos-articles { max-height: calc(100dvh - 430px); min-height: 280px; }
+@media (max-width: 900px) { .pos-grid > section.card:last-child { position: static; max-height: none; } }
 /* Verrouillage de l'écran de vente (code PIN du vendeur). */
 .pos-lock { position: fixed; inset: 0; z-index: 400; background: #183342f2; display: flex; align-items: center; justify-content: center; padding: 16px; }
 .pos-lock-box { background: white; border-radius: 16px; padding: 34px 38px; width: min(380px, 100%); display: grid; gap: 12px; justify-items: center; text-align: center; }
