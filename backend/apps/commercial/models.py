@@ -232,6 +232,58 @@ class PointVente(models.Model):
         db_table = "point_vente"
 
 
+class TableSalle(models.Model):
+    """Table de salle (resto-bar) rattachée à un point de vente."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    societe_id = models.UUIDField()
+    point_vente_id = models.UUIDField()
+    libelle = models.CharField(max_length=64)
+    actif = models.BooleanField(default=True)
+
+    class Meta:
+        managed = True
+        db_table = "table_salle"
+
+
+class AdditionTable(models.Model):
+    """Addition ouverte sur une table : stockée côté serveur pour survivre
+    au changement de poste ; encaissée par le circuit de vente POS."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    societe_id = models.UUIDField()
+    point_vente_id = models.UUIDField()
+    table_id = models.UUIDField()
+    statut = models.CharField(max_length=16, default="ouverte")
+    tiers_id = models.UUIDField(null=True, blank=True)
+    couverts = models.IntegerField(null=True, blank=True)
+    remise_globale_pct = models.DecimalField(max_digits=6, decimal_places=2, default=0)
+    note = models.CharField(max_length=255, null=True, blank=True)
+    facture_id = models.UUIDField(null=True, blank=True)
+    fusion_addition_id = models.UUIDField(null=True, blank=True)
+    created_by = models.UUIDField(null=True, blank=True)
+    created_at = models.DateTimeField(null=True, blank=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        managed = True
+        db_table = "addition_table"
+
+
+class LigneAddition(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    addition_id = models.UUIDField()
+    ordre = models.IntegerField(default=0)
+    article_id = models.UUIDField()
+    designation = models.CharField(max_length=255)
+    qte = models.DecimalField(max_digits=18, decimal_places=3, default=1)
+    prix_unitaire = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    remise_pct = models.DecimalField(max_digits=6, decimal_places=2, default=0)
+    taux_tva = models.DecimalField(max_digits=6, decimal_places=2, default=0)
+
+    class Meta:
+        managed = True
+        db_table = "ligne_addition"
+
+
 class Devis(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     societe_id = models.UUIDField()

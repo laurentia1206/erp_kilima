@@ -38,7 +38,7 @@ from core.auth import assert_acces_societe, assert_role
 from apps.tresorerie.views import _session_ouverte, _soldes
 from apps.stocks.models import Article, Depot, MouvementStock
 from apps.tresorerie.models import Avance, Caisse, CompteBancaire, Justification, MouvementCaisse, SessionCaisse
-from apps.commercial.models import Commande, Devis, Facture, FraisFacture, FraisReception, LigneCommande, LigneFacture, LigneReception, ListePrix, PaiementFacture, PointVente, Reception, TarifArticle
+from apps.commercial.models import AdditionTable, Commande, Devis, Facture, FraisFacture, FraisReception, LigneAddition, LigneCommande, LigneFacture, LigneReception, ListePrix, PaiementFacture, PointVente, Reception, TableSalle, TarifArticle
 from apps.transport.models import Course
 from apps.comptabilite.models import Compte, LigneEcriture
 from core.models import Societe, Tiers, Utilisateur
@@ -1529,9 +1529,324 @@ def _ticket_dict(fac: Facture) -> dict:
     }
 
 
+def _addition_totaux(lignes, remise_globale_pct=0.0):
+    """Totaux d'une addition, mêmes arrondis que la vente POS."""
+    total_ht = total_ttc = 0.0
+    for l in lignes:
+        brut = round(float(l.qte) * float(l.prix_unitaire), 2)
+        remise = round((1 - (1 - float(l.remise_pct or 0) / 100)
+                        * (1 - remise_globale_pct / 100)) * 100, 4)
+        ht = round(brut * (1 - remise / 100), 2)
+        tva = round(ht * float(l.taux_tva or 0) / 100, 2)
+        total_ht += ht
+        total_ttc += ht + tva
+    return round(total_ht, 2), round(total_ttc, 2)
+
+
+def _addition_dict(a: AdditionTable, avec_lignes=True) -> dict:
+    lignes = list(LigneAddition.objects.filter(addition_id=a.id).order_by("ordre"))
+    table = TableSalle.objects.filter(id=a.table_id).first()
+    tiers = Tiers.objects.filter(id=a.tiers_id).first() if a.tiers_id else None
+    serveur = Utilisateur.objects.filter(id=a.created_by).first() if a.created_by else None
+    ht, ttc = _addition_totaux(lignes, float(a.remise_globale_pct or 0))
+    out = {"id": str(a.id), "table_id": str(a.table_id),
+           "table": table.libelle if table else None,
+           "point_vente_id": str(a.point_vente_id), "statut": a.statut,
+           "couverts": a.couverts,
+           "remise_globale_pct": float(a.remise_globale_pct or 0),
+           "note": a.note, "nb_lignes": len(lignes),
+           "total_ht": ht, "total_ttc": ttc,
+           "client": {"id": str(tiers.id), "code": tiers.code, "nom": tiers.nom}
+           if tiers else None,
+           "serveur": f"{serveur.prenom or ''} {serveur.nom}".strip() if serveur else None,
+           "ouverte_depuis": a.created_at.isoformat() if a.created_at else None}
+    if avec_lignes:
+        out["lignes"] = [{"id": str(l.id), "article_id": str(l.article_id),
+                          "designation": l.designation, "qte": float(l.qte),
+                          "prix": float(l.prix_unitaire),
+                          "remise_pct": float(l.remise_pct or 0),
+                          "taux_tva": float(l.taux_tva or 0)} for l in lignes]
+    return out
+
+
+def _addition_ouverte(addition_id, sid):
+    a = AdditionTable.objects.filter(id=addition_id).first()
+    if not a or str(a.societe_id) != str(sid):
+        return None, refus({"detail": "Addition introuvable."}, status=404)
+    if a.statut != "ouverte":
+        return None, refus({"detail": f"Cette addition est déjà {a.statut} — "
+                                      f"rouvrez le plan de salle."}, status=409)
+    return a, None
+
+
+def _lignes_addition_depuis(payload, sid, pv):
+    """Valide et normalise les lignes envoyées pour une addition."""
+    lignes = []
+    for i, l in enumerate(payload.get("lignes") or []):
+        art = Article.objects.filter(id=l.get("article_id")).first()
+        if not art or str(art.societe_id) != str(sid):
+            return None, refus({"detail": "Article invalide."}, status=400)
+        erreur = _erreur_nature(art, "vente")
+        if erreur:
+            return None, refus({"detail": erreur}, status=400)
+        qte = float(l.get("qte", 0))
+        if qte <= 0:
+            return None, refus({"detail": f"Quantité invalide pour "
+                                          f"{art.designation}."}, status=422)
+        remise = float(l.get("remise_pct", 0) or 0)
+        if not 0 <= remise <= 100:
+            return None, refus({"detail": "Remise de ligne invalide."}, status=422)
+        prix = l.get("prix")
+        if prix is None and pv.liste_prix_id:
+            t = TarifArticle.objects.filter(liste_prix_id=pv.liste_prix_id,
+                                            article_id=art.id).first()
+            prix = float(t.prix) if t else None
+        if prix is None:
+            prix = float(art.prix_vente)
+        if float(prix) < 0:
+            return None, refus({"detail": "Prix invalide."}, status=422)
+        lignes.append({"ordre": i, "article_id": art.id,
+                       "designation": art.designation, "qte": qte,
+                       "prix_unitaire": round(float(prix), 2), "remise_pct": remise,
+                       "taux_tva": float(art.taux_tva) if art.assujetti_tva else 0.0})
+    return lignes, None
+
+
 class PointDeVenteViewSet(MetierViewSet):
     """Ressource PointDeVente ; contrats HTTP et validations métier conservés."""
     lookup_url_kwarg = 'facture_id'
+
+    @action(detail=False, methods=['get', 'post'])
+    def tables(self, request):
+        """Tables de salle : liste avec l'addition ouverte (GET, caissiers),
+        création (POST, COMPTABLE/DFI depuis « Tarifs & points de vente »)."""
+        sid = _societe_param(request)
+        if request.method == "POST":
+            _acces(request, sid)
+            payload = request.data or {}
+            libelle = (payload.get("libelle") or "").strip()
+            pv = PointVente.objects.filter(id=payload.get("point_vente_id")).first()
+            if not pv or str(pv.societe_id) != str(sid):
+                return refus({"detail": "Point de vente invalide."}, status=400)
+            if len(libelle) < 1:
+                return refus({"detail": "libelle requis."}, status=422)
+            if TableSalle.objects.filter(point_vente_id=pv.id,
+                                         libelle__iexact=libelle).exists():
+                return refus({"detail": f"La table « {libelle} » existe déjà pour "
+                                        f"ce point de vente."}, status=409)
+            t = TableSalle.objects.create(societe_id=sid, point_vente_id=pv.id,
+                                          libelle=libelle)
+            return Response({"id": str(t.id), "point_vente_id": str(t.point_vente_id),
+                             "libelle": t.libelle, "actif": True}, status=201)
+        _acces(request, sid, ROLES_POS)
+        q = TableSalle.objects.filter(societe_id=sid)
+        point_vente_id = request.query_params.get("point_vente_id")
+        if point_vente_id:
+            q = q.filter(point_vente_id=point_vente_id)
+        ouvertes = {a.table_id: a for a in AdditionTable.objects.filter(
+            societe_id=sid, statut="ouverte")}
+        pvs = {p.id: p.libelle for p in PointVente.objects.filter(societe_id=sid)}
+        out = []
+        for t in q.order_by("libelle"):
+            a = ouvertes.get(t.id)
+            out.append({"id": str(t.id), "libelle": t.libelle, "actif": bool(t.actif),
+                        "point_vente_id": str(t.point_vente_id),
+                        "point_vente": pvs.get(t.point_vente_id),
+                        "addition": _addition_dict(a, avec_lignes=False) if a else None})
+        return Response(out)
+
+
+    @action(detail=True, methods=['patch'])
+    def table_detail(self, request, table_id):
+        """Renomme ou active/désactive une table de salle."""
+        t = TableSalle.objects.filter(id=table_id).first()
+        if not t:
+            return refus({"detail": "Table introuvable."}, status=404)
+        _acces(request, t.societe_id)
+        payload = request.data or {}
+        if "libelle" in payload:
+            libelle = (payload["libelle"] or "").strip()
+            if len(libelle) < 1:
+                return refus({"detail": "libelle requis."}, status=422)
+            if TableSalle.objects.filter(point_vente_id=t.point_vente_id,
+                                         libelle__iexact=libelle)\
+                    .exclude(id=t.id).exists():
+                return refus({"detail": f"La table « {libelle} » existe déjà pour "
+                                        f"ce point de vente."}, status=409)
+            t.libelle = libelle
+        if "actif" in payload and payload["actif"] is not None:
+            if not payload["actif"] and AdditionTable.objects.filter(
+                    table_id=t.id, statut="ouverte").exists():
+                return refus({"detail": "Encaissez ou transférez l'addition ouverte "
+                                        "avant de désactiver cette table."}, status=409)
+            t.actif = bool(payload["actif"])
+        t.save()
+        return Response({"id": str(t.id), "libelle": t.libelle, "actif": bool(t.actif),
+                         "point_vente_id": str(t.point_vente_id)})
+
+
+    @action(detail=False, methods=['post'])
+    def additions(self, request):
+        """Ouvre une addition sur une table libre (service à table)."""
+        sid = _societe_param(request)
+        _acces(request, sid, ROLES_POS)
+        payload = request.data or {}
+        t = TableSalle.objects.filter(id=payload.get("table_id")).first()
+        if not t or str(t.societe_id) != str(sid):
+            return refus({"detail": "Table invalide."}, status=400)
+        if not t.actif:
+            return refus({"detail": "Cette table est désactivée."}, status=409)
+        with transaction.atomic():
+            if AdditionTable.objects.filter(table_id=t.id, statut="ouverte").exists():
+                return refus({"detail": f"La table « {t.libelle} » a déjà une "
+                                        f"addition ouverte — reprenez-la."}, status=409)
+            couverts = payload.get("couverts")
+            a = AdditionTable.objects.create(
+                societe_id=sid, point_vente_id=t.point_vente_id, table_id=t.id,
+                couverts=int(couverts) if couverts else None,
+                created_by=request.user.id, created_at=services.maintenant())
+        return Response(_addition_dict(a), status=201)
+
+
+    @action(detail=True, methods=['get'])
+    def addition(self, request, addition_id):
+        a = AdditionTable.objects.filter(id=addition_id).first()
+        if not a:
+            return refus({"detail": "Addition introuvable."}, status=404)
+        _acces(request, a.societe_id, ROLES_POS)
+        return Response(_addition_dict(a))
+
+
+    @action(detail=True, methods=['put'])
+    def addition_lignes(self, request, addition_id):
+        """Remplace le contenu de l'addition (enregistrée au fil du service :
+        elle survit au changement de poste ou de vendeur)."""
+        sid = _societe_param(request)
+        _acces(request, sid, ROLES_POS)
+        a, erreur = _addition_ouverte(addition_id, sid)
+        if erreur:
+            return erreur
+        payload = request.data or {}
+        pv = PointVente.objects.filter(id=a.point_vente_id).first()
+        lignes, erreur = _lignes_addition_depuis(payload, sid, pv)
+        if erreur:
+            return erreur
+        if "client_id" in payload:
+            v = payload.get("client_id") or None
+            if v:
+                tiers = Tiers.objects.filter(id=v).first()
+                if not tiers or tiers.type != "client" \
+                        or (tiers.societe_id and str(tiers.societe_id) != str(sid)):
+                    return refus({"detail": "Client invalide."}, status=400)
+            a.tiers_id = v
+        if "note" in payload:
+            a.note = (payload.get("note") or "").strip()[:255] or None
+        if "couverts" in payload:
+            v = payload.get("couverts")
+            a.couverts = int(v) if v else None
+        if "remise_globale_pct" in payload:
+            remise = float(payload.get("remise_globale_pct") or 0)
+            if not 0 <= remise <= 100:
+                return refus({"detail": "Remise globale invalide."}, status=422)
+            a.remise_globale_pct = remise
+        with transaction.atomic():
+            LigneAddition.objects.filter(addition_id=a.id).delete()
+            for l in lignes:
+                LigneAddition.objects.create(addition_id=a.id, **l)
+            a.save()
+        return Response(_addition_dict(a))
+
+
+    @action(detail=True, methods=['post'])
+    def addition_transferer(self, request, addition_id):
+        """Transfère l'addition vers une autre table libre du même point de vente."""
+        sid = _societe_param(request)
+        _acces(request, sid, ROLES_POS)
+        a, erreur = _addition_ouverte(addition_id, sid)
+        if erreur:
+            return erreur
+        t = TableSalle.objects.filter(id=(request.data or {}).get("table_id")).first()
+        if not t or str(t.societe_id) != str(sid):
+            return refus({"detail": "Table invalide."}, status=400)
+        if str(t.point_vente_id) != str(a.point_vente_id):
+            return refus({"detail": "Le transfert se fait entre tables du même "
+                                    "point de vente."}, status=400)
+        if not t.actif:
+            return refus({"detail": "Cette table est désactivée."}, status=409)
+        if str(t.id) == str(a.table_id):
+            return refus({"detail": "L'addition est déjà sur cette table."}, status=400)
+        with transaction.atomic():
+            if AdditionTable.objects.filter(table_id=t.id, statut="ouverte").exists():
+                return refus({"detail": f"La table « {t.libelle} » est occupée — "
+                                        f"utilisez la fusion."}, status=409)
+            a.table_id = t.id
+            a.save(update_fields=["table_id"])
+        return Response(_addition_dict(a))
+
+
+    @action(detail=True, methods=['post'])
+    def addition_fusionner(self, request, addition_id):
+        """Fusionne cette addition dans celle, ouverte, d'une autre table."""
+        sid = _societe_param(request)
+        _acces(request, sid, ROLES_POS)
+        a, erreur = _addition_ouverte(addition_id, sid)
+        if erreur:
+            return erreur
+        t = TableSalle.objects.filter(id=(request.data or {}).get("table_id")).first()
+        if not t or str(t.societe_id) != str(sid):
+            return refus({"detail": "Table invalide."}, status=400)
+        if str(t.point_vente_id) != str(a.point_vente_id):
+            return refus({"detail": "La fusion se fait entre tables du même "
+                                    "point de vente."}, status=400)
+        if str(t.id) == str(a.table_id):
+            return refus({"detail": "L'addition est déjà sur cette table."}, status=400)
+        with transaction.atomic():
+            cible = AdditionTable.objects.filter(table_id=t.id,
+                                                 statut="ouverte").first()
+            if not cible:
+                return refus({"detail": f"La table « {t.libelle} » n'a pas "
+                                        f"d'addition ouverte — utilisez le "
+                                        f"transfert."}, status=409)
+            suivant = LigneAddition.objects.filter(addition_id=cible.id).count()
+            for l in LigneAddition.objects.filter(addition_id=a.id).order_by("ordre"):
+                l.addition_id = cible.id
+                l.ordre = suivant
+                suivant += 1
+                l.save(update_fields=["addition_id", "ordre"])
+            if a.note:
+                cible.note = f"{cible.note} · {a.note}"[:255] if cible.note else a.note
+            if a.couverts:
+                cible.couverts = (cible.couverts or 0) + a.couverts
+            if a.tiers_id and not cible.tiers_id:
+                cible.tiers_id = a.tiers_id
+            cible.save()
+            a.statut = "fusionnee"
+            a.fusion_addition_id = cible.id
+            a.closed_at = services.maintenant()
+            a.save(update_fields=["statut", "fusion_addition_id", "closed_at"])
+        return Response(_addition_dict(cible))
+
+
+    @action(detail=True, methods=['post'])
+    def addition_annuler(self, request, addition_id):
+        """Abandonne une addition ouverte (rien n'a été encaissé ni déstocké)."""
+        sid = _societe_param(request)
+        _acces(request, sid, ROLES_POS)
+        a, erreur = _addition_ouverte(addition_id, sid)
+        if erreur:
+            return erreur
+        motif = ((request.data or {}).get("motif") or "").strip()
+        with transaction.atomic():
+            a.statut = "annulee"
+            if motif:
+                a.note = f"{a.note} · Annulée : {motif}"[:255] if a.note \
+                    else f"Annulée : {motif}"[:255]
+            a.closed_at = services.maintenant()
+            a.save(update_fields=["statut", "note", "closed_at"])
+            services.enregistrer_audit(request.user.id, "UPDATE", "addition_table",
+                                       a.id, None,
+                                       {"statut": "annulee", "motif": motif or None})
+        return Response(_addition_dict(a))
 
     @action(detail=False, methods=['get'])
     def contexte(self, request):
@@ -1661,6 +1976,22 @@ class PointDeVenteViewSet(MetierViewSet):
             hotel_views._tiers_du_sejour(sejour_chambre, sid, request.user.id)
             payload = dict(payload)
             payload["client_id"] = str(sejour_chambre.tiers_id)
+
+        # ── Mode salle : l'encaissement solde l'addition de la table ────
+        addition = None
+        if payload.get("addition_id"):
+            addition = AdditionTable.objects.filter(id=payload["addition_id"]).first()
+            if not addition or str(addition.societe_id) != str(sid):
+                return refus({"detail": "Addition introuvable."}, status=404)
+            if addition.statut != "ouverte":
+                return refus({"detail": f"Cette addition est déjà {addition.statut} — "
+                                        f"rouvrez le plan de salle."}, status=409)
+            if str(addition.point_vente_id) != str(pv.id):
+                return refus({"detail": "L'addition appartient à un autre point "
+                                        "de vente."}, status=400)
+            if not payload.get("client_id") and addition.tiers_id:
+                payload = dict(payload)
+                payload["client_id"] = str(addition.tiers_id)
 
         tiers = Tiers.objects.filter(id=payload.get("client_id")).first() \
             if payload.get("client_id") else _client_comptant(sid)
@@ -1908,6 +2239,12 @@ class PointDeVenteViewSet(MetierViewSet):
             if client_reel and points:
                 tiers.points_fidelite = round(float(tiers.points_fidelite or 0) + points, 2)
                 tiers.save(update_fields=["points_fidelite"])
+
+            if addition is not None:
+                addition.statut = "encaissee"
+                addition.facture_id = fac.id
+                addition.closed_at = services.maintenant()
+                addition.save(update_fields=["statut", "facture_id", "closed_at"])
 
             services.enregistrer_audit(request.user.id, "INSERT", "facture", fac.id, None,
                                        {"numero": numero, "pos": pv.code, "ttc": t_ttc,

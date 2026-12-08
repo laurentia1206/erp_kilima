@@ -21,6 +21,7 @@ PARENTS={
  'stock_depot':('depot_id','depot'), 'ligne_transfert_depot':('transfert_id','transfert_depot'),
  'ligne_fiche_technique':('fiche_id','fiche_technique'), 'ligne_consommation_cuisine':('consommation_id','consommation_cuisine'),
  'ligne_inventaire_depot':('inventaire_id','inventaire_depot'), 'ligne_sejour':('sejour_id','sejour'),
+ 'ligne_addition':('addition_id','addition_table'),
  'tarif_article':('liste_prix_id','liste_prix'), 'tarif_contrat':('contrat_id','contrat_transport'),
  'course_requisition':('course_id','course'), 'ligne_reception_inter':('reception_id','reception_inter'),
  'intervention_requisition':('intervention_id','intervention_camion'),
