@@ -28,6 +28,27 @@ def verrouiller(sid):
     Societe.objects.filter(id=sid).update(nom=F('nom'))
 
 
+def _creer_brouillon(sid, d, donnees, note, user_id):
+    """Enregistre l'inventaire brouillon et ses lignes ; `donnees` =
+    [(article, qte_theorique, qte_reelle, cump, valeur_stock)]."""
+    jour = date.today()
+    soc = Societe.objects.get(id=sid)
+    inv = InventaireDepot.objects.create(societe_id=sid, depot_id=d.id, statut='brouillon',
+        numero=services.next_numero('inventaire_depot', jour.year, soc.code, soc.id), date_inventaire=jour,
+        note=(note or '').strip()[:255] or None,
+        created_by=user_id, created_at=services.maintenant())
+    for a, theo, reel, cump, valeur in donnees:
+        LigneInventaireDepot.objects.create(inventaire_id=inv.id, article_id=a.id,
+            qte_theorique=theo, qte_reelle=reel, cump=round(cump, 4), valeur_stock_comptee=valeur,
+            ecart_qte=round(reel-theo, 3), ecart_valeur=round((reel-theo)*cump, 2))
+    inv.valeur_theorique = round(sum(theo*cump for _, theo, _, cump, _ in donnees), 2)
+    inv.ecart_valeur = round(sum(round((reel-theo)*cump, 2) for _, theo, reel, cump, _ in donnees), 2)
+    inv.valeur_reelle = round(inv.valeur_theorique+inv.ecart_valeur, 2)
+    inv.save()
+    services.enregistrer_audit(user_id, 'PREPARE', 'inventaire_depot', inv.id, None, {'numero': inv.numero})
+    return inv
+
+
 class InventaireViewSet(MetierModelViewSet):
     """Ressource Inventaire ; contrats HTTP et validations métier conservés."""
     queryset = InventaireDepot.objects.none()
@@ -81,22 +102,81 @@ class InventaireViewSet(MetierModelViewSet):
                 return refus({'detail': f'Le stock de {a.code} a changé pendant la saisie. Rouvrez le comptage et vérifiez la quantité.'}, status=409)
             cump = stock_lib.cump_depot(d.id, a)
             donnees.append((a, theo, reel, cump, valeur))
-        jour = date.today()
-        soc = Societe.objects.get(id=sid)
-        inv = InventaireDepot.objects.create(societe_id=sid, depot_id=d.id, statut='brouillon',
-            numero=services.next_numero('inventaire_depot', jour.year, soc.code, soc.id), date_inventaire=jour,
-            note=str(p.get('note') or '').strip()[:255] or None,
-            created_by=request.user.id, created_at=services.maintenant())
-        for a, theo, reel, cump, valeur in donnees:
-            LigneInventaireDepot.objects.create(inventaire_id=inv.id, article_id=a.id,
-                qte_theorique=theo, qte_reelle=reel, cump=round(cump, 4), valeur_stock_comptee=valeur,
-                ecart_qte=round(reel-theo, 3), ecart_valeur=round((reel-theo)*cump, 2))
-        inv.valeur_theorique = round(sum(theo*cump for _, theo, _, cump, _ in donnees), 2)
-        inv.ecart_valeur = round(sum(round((reel-theo)*cump, 2) for _, theo, reel, cump, _ in donnees), 2)
-        inv.valeur_reelle = round(inv.valeur_theorique+inv.ecart_valeur, 2)
-        inv.save()
-        services.enregistrer_audit(request.user.id, 'PREPARE', 'inventaire_depot', inv.id, None, {'numero': inv.numero})
+        inv = _creer_brouillon(sid, d, donnees, str(p.get('note') or ''), request.user.id)
         return Response(_inventaire_dict(inv), status=201)
+
+
+    @action(detail=False, methods=['post'])
+    @transaction.atomic
+    def importer(self, request):
+        """Importe le fichier produit par l'application hors ligne
+        « Kilima 360 — Inventaire » : crée les articles inconnus, puis un
+        inventaire BROUILLON dans le dépôt choisi (validation habituelle)."""
+        sid = _societe_param(request)
+        assert_role(assert_acces_societe(request.user, sid), {'DFI', 'COMPTABLE'})
+        p = request.data or {}
+        d = Depot.objects.filter(id=p.get('depot_id'), societe_id=sid, actif=True).first()
+        if not d: raise ValidationError('Dépôt invalide.')
+        f = p.get('fichier')
+        if not isinstance(f, dict) or f.get('app') != 'kilima360-inventaire' \
+                or not isinstance(f.get('lignes'), list) or not f['lignes'] \
+                or len(f['lignes']) > 5000:
+            raise ValidationError("Fichier invalide : exportez-le depuis l'application "
+                                  "« Kilima 360 — Inventaire » (bouton Fichier pour KILIMA 360).")
+        verrouiller(sid)
+        existants = {a.code.strip().upper(): a
+                     for a in Article.objects.select_for_update()
+                     .filter(societe_id=sid).order_by('id')}
+        cumul = {}   # référence -> (ligne du fichier, quantité cumulée)
+        for l in f['lignes']:
+            if not isinstance(l, dict): raise ValidationError('Ligne de fichier invalide.')
+            ref = str(l.get('reference') or '').strip().upper()[:32]
+            if not ref or not str(l.get('designation') or '').strip():
+                raise ValidationError('Chaque ligne doit porter une référence et une désignation.')
+            try:
+                q = round(float(l.get('quantite')), 3)
+                if not math.isfinite(q) or q < 0: raise ValueError
+            except (ValueError, TypeError, OverflowError):
+                raise ValidationError(f'Quantité invalide : {ref}.')
+            cumul[ref] = (cumul[ref][0], round(cumul[ref][1] + q, 3)) if ref in cumul else (l, q)
+        def prix(v):
+            try:
+                x = float(v)
+                return round(x, 2) if math.isfinite(x) and x >= 0 else 0
+            except (ValueError, TypeError):
+                return 0
+        taux_defaut = float(services.get_parametre('tva.taux_defaut', sid, '16') or 16)
+        crees, donnees = 0, []
+        for ref, (l, q) in cumul.items():
+            a = existants.get(ref)
+            if a and not a.gere_stock:
+                raise ValidationError(f'{ref} existe déjà comme article sans stock propre '
+                                      f'(plat / service) : retirez cette ligne du fichier.')
+            if not a:
+                a = Article.objects.create(
+                    societe_id=sid, code=ref,
+                    designation=str(l.get('designation')).strip()[:255],
+                    nature='marchandise', gere_stock=True,
+                    unite=(str(l.get('unite') or 'unité').strip() or 'unité')[:32],
+                    categorie=(str(l.get('categorie') or '').strip()[:64] or None),
+                    prix_achat=prix(l.get('prix_achat')), prix_vente=prix(l.get('prix_vente')),
+                    assujetti_tva=True, taux_tva=taux_defaut)
+                existants[ref] = a; crees += 1
+                services.enregistrer_audit(request.user.id, 'INSERT', 'article', a.id, None,
+                                           {'code': ref, 'origine': 'import_inventaire'})
+            theo = stock_lib.qte_disponible(d.id, a.id)
+            sd = StockDepot.objects.filter(depot_id=d.id, article_id=a.id).first()
+            donnees.append((a, theo, q, stock_lib.cump_depot(d.id, a),
+                            float(sd.valeur) if sd else 0.0))
+        note = ' · '.join(x for x in [
+            f"Import comptage « {str(f.get('site') or '?').strip()[:60]} »",
+            f"agent {str(f.get('agent') or '?').strip()[:40]}",
+            str(p.get('note') or '').strip()] if x)
+        inv = _creer_brouillon(sid, d, donnees, note, request.user.id)
+        corps = _inventaire_dict(inv)
+        corps['articles_crees'] = crees
+        corps['lignes_importees'] = len(donnees)
+        return Response(corps, status=201)
 
 
     @action(detail=True, methods=['post'])

@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kilima 360 — Inventaire physique</title>
+<style>
+:root{--p:#176B61;--navy:#183342;--teal2:#2AA18F;--bg:#f4f7f6;--bdr:#dce5e5;--txt:#1d3242;--mut:#61717C;--amber:#b45309}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Segoe UI",system-ui,Arial,sans-serif;background:var(--bg);color:var(--txt);font-size:15px}
+header{position:sticky;top:0;z-index:50;background:var(--navy);color:#fff;padding:10px 14px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header svg{flex:none}
+.h-tit{font-weight:700;letter-spacing:.4px}
+.h-sub{font-size:12px;color:#cfe0dd}
+.h-fill{flex:1}
+.h-stats{font-size:12.5px;background:#ffffff14;border-radius:9px;padding:6px 10px;text-align:right}
+main{max-width:1060px;margin:0 auto;padding:14px}
+.card{background:#fff;border:1px solid var(--bdr);border-radius:12px;padding:14px;margin-bottom:12px}
+button{font:inherit;cursor:pointer;border-radius:9px;border:1px solid var(--bdr);background:#fff;padding:10px 14px;min-height:42px}
+button.pri{background:var(--p);border-color:var(--p);color:#fff;font-weight:600}
+button.gho{background:transparent;border-color:#ffffff55;color:#fff}
+button:disabled{opacity:.5;cursor:not-allowed}
+input,select,textarea{font:inherit;width:100%;padding:10px 12px;border:1px solid var(--bdr);border-radius:9px;min-height:42px;background:#fff}
+label{display:block;font-size:12.5px;font-weight:600;color:var(--mut);margin:10px 0 4px;text-transform:uppercase;letter-spacing:.4px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
+.row>*{flex:1;min-width:170px}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.toolbar input,.toolbar select{min-height:46px}
+.toolbar .q{flex:2.2;min-width:230px}
+.toolbar select{flex:1;min-width:160px;width:auto}
+.art{display:flex;gap:10px;align-items:center;background:#fff;border:1px solid var(--bdr);border-radius:11px;padding:10px 12px;margin-bottom:8px}
+.art.ok{border-left:5px solid var(--p)}
+.art.new{border-left:5px solid var(--amber)}
+.a-main{flex:1;min-width:0}
+.a-des{font-weight:600}
+.a-ref{font-size:12.5px;color:var(--mut)}
+.a-tot{min-width:86px;text-align:right}
+.a-tot b{font-size:19px;color:var(--p)}
+.a-tot span{display:block;font-size:11px;color:var(--mut)}
+.badge{display:inline-block;font-size:11px;background:#e8f1ef;color:var(--p);border-radius:20px;padding:2px 9px;margin-left:6px}
+.badge.n{background:#fef3c7;color:var(--amber)}
+.muted{color:var(--mut);font-size:13px}
+dialog{border:none;border-radius:14px;padding:0;width:min(480px,94vw);box-shadow:0 18px 70px #15304845}
+dialog::backdrop{background:#18334299}
+.d-head{background:var(--navy);color:#fff;padding:12px 16px;font-weight:700;display:flex;justify-content:space-between;align-items:center}
+.d-head button{background:none;border:none;color:#fff;font-size:20px;min-height:auto;padding:2px 8px}
+.d-body{padding:14px 16px 18px}
+.d-foot{display:flex;gap:8px;justify-content:flex-end;padding:0 16px 16px}
+.bigqty{font-size:26px;text-align:center;font-weight:700}
+.cpt{display:flex;justify-content:space-between;gap:8px;border-bottom:1px dashed var(--bdr);padding:7px 0;align-items:center;font-size:14px}
+.cpt button{min-height:32px;padding:4px 10px;font-size:12.5px}
+.err{color:#b42318;font-size:13.5px;min-height:18px;margin-top:6px}
+.okmsg{color:var(--p);font-weight:600}
+.foot-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.pill{font-size:12px;border:1px solid var(--bdr);border-radius:20px;padding:6px 12px;background:#fff;cursor:pointer}
+.pill.on{background:var(--p);color:#fff;border-color:var(--p)}
+#liste{margin-top:4px}
+.vide{padding:26px;text-align:center;color:var(--mut)}
+@media print{
+ header,.toolbar,.noprint,dialog,main{display:none!important}
+ body{background:#fff;font-size:12px}
+ .art{border:none;border-bottom:.5px solid #999;border-radius:0;margin:0;padding:4px 2px;break-inside:avoid}
+ #printhead{display:block!important}
+}
+#printhead{display:none;margin-bottom:10px}
+#printhead h1{margin:0;font-size:18px}
+.ptable{width:100%;border-collapse:collapse;font-size:12px}
+.ptable th,.ptable td{border:.5px solid #888;padding:4px 6px;text-align:left}
+.ptable th{background:#585858;color:#fff}
+</style>
+</head>
+<body>
+<header class="noprint">
+  <svg width="34" height="34" viewBox="0 0 100 100" aria-label="Kilima 360"><circle cx="50" cy="50" r="36" fill="none" stroke="#3A5568" stroke-width="9" opacity=".55"/><path d="M 50 14 A 36 36 0 1 1 15.3 59.6" fill="none" stroke="#2AA18F" stroke-width="9" stroke-linecap="round"/><circle cx="50" cy="14" r="5" fill="#2AA18F"/><path d="M 29 68 L 44 40 L 52 51 L 61 36 L 75 68 Z" fill="#ffffff"/><path d="M 29 68 L 44 40 L 52 51 L 46 68 Z" fill="#D7E6E2"/></svg>
+  <div><div class="h-tit">KILIMA 360 · Inventaire physique</div><div class="h-sub" id="h-site">—</div></div>
+  <div class="h-fill"></div>
+  <div class="h-stats" id="h-stats">—</div>
+  <button class="gho" id="b-menu">Exporter / outils</button>
+</header>
+
+<div id="printhead">
+  <h1>Inventaire physique — <span id="p-site"></span></h1>
+  <div id="p-meta" style="font-size:12px;margin:4px 0 10px"></div>
+</div>
+
+<main>
+  <!-- Écran de démarrage -->
+  <section class="card" id="ecran-config">
+    <h2 style="margin-top:0">Démarrer l’inventaire</h2>
+    <p class="muted">Cette application fonctionne sans internet. Les comptages sont enregistrés automatiquement sur cet ordinateur ; pensez quand même à « Sauvegarder le fichier » régulièrement depuis le menu Exporter / outils.</p>
+    <div class="row">
+      <div><label>Site / dépôt</label><select id="c-site">
+        <option value="KAKO SARL — Dépôt Likasi" data-cat="1">KAKO SARL — Dépôt Likasi</option>
+        <option value="KAKO SARL — Dépôt Kolwezi" data-cat="1">KAKO SARL — Dépôt Kolwezi</option>
+        <option value="Guest House Relax — Bar">Guest House Relax — Bar</option>
+        <option value="Guest House Relax — Restaurant / Cuisine">Guest House Relax — Restaurant / Cuisine</option>
+        <option value="__autre__">Autre site (saisir)…</option>
+      </select></div>
+      <div id="c-autre-box" style="display:none"><label>Nom du site</label><input id="c-autre" placeholder="ex. PLANET — Dépôt central"></div>
+      <div><label>Nom de l’agent compteur</label><input id="c-agent" placeholder="ex. MALIGIJA Jacques"></div>
+    </div>
+    <p class="muted" id="c-note"></p>
+    <div class="foot-actions"><button class="pri" id="c-go">Commencer le comptage</button><button id="c-reprendre">Reprendre un fichier de sauvegarde…</button></div>
+    <div class="err" id="c-err"></div>
+  </section>
+
+  <!-- Écran principal -->
+  <section id="ecran-main" style="display:none">
+    <div class="toolbar noprint">
+      <input class="q" id="f-q" type="search" placeholder="Rechercher : nom, référence, code… (Entrée = compter le 1er résultat)">
+      <select id="f-cat"><option value="">Toutes catégories</option></select>
+      <select id="f-etat">
+        <option value="">Tout afficher</option>
+        <option value="acompter">À compter</option>
+        <option value="comptes">Déjà comptés</option>
+        <option value="nouveaux">Créés ici</option>
+      </select>
+      <button class="pri" id="b-nouvel-article">+ Nouvel article</button>
+    </div>
+    <div id="liste"></div>
+  </section>
+</main>
+
+<!-- Dialogue comptage -->
+<dialog id="d-compte">
+  <div class="d-head"><span id="dc-titre">Compter</span><button data-close>×</button></div>
+  <div class="d-body">
+    <div class="muted" id="dc-info"></div>
+    <label>Quantité comptée (ce comptage s’AJOUTE aux précédents)</label>
+    <input id="dc-qte" class="bigqty" type="number" min="0" step="any" inputmode="decimal">
+    <label>Emplacement / remarque (facultatif)</label>
+    <input id="dc-lieu" placeholder="ex. Rayon B, étagère 3 · carton derrière le comptoir">
+    <div id="dc-liste" style="margin-top:12px"></div>
+    <div class="err" id="dc-err"></div>
+  </div>
+  <div class="d-foot"><button data-close>Fermer</button><button class="pri" id="dc-ok">Ajouter ce comptage</button></div>
+</dialog>
+
+<!-- Dialogue nouvel article -->
+<dialog id="d-art">
+  <div class="d-head"><span>Nouvel article</span><button data-close>×</button></div>
+  <div class="d-body">
+    <p class="muted" style="margin-top:0">L’article sera créé dans Kilima 360 lors de l’import, avec cette référence.</p>
+    <label>Référence (proposée — modifiable)</label><input id="da-ref">
+    <label>Désignation</label><input id="da-des" placeholder="ex. CABLE SOUPLE 2×2,5 MM²">
+    <label>Catégorie</label><input id="da-cat" list="cats" placeholder="ex. Électricité – Câbles & Accessoires">
+    <datalist id="cats"></datalist>
+    <label>Unité</label><input id="da-unite" value="Unités">
+    <div class="err" id="da-err"></div>
+  </div>
+  <div class="d-foot"><button data-close>Annuler</button><button class="pri" id="da-ok">Créer et compter</button></div>
+</dialog>
+
+<!-- Dialogue outils / export -->
+<dialog id="d-outils">
+  <div class="d-head"><span>Exporter / outils</span><button data-close>×</button></div>
+  <div class="d-body">
+    <p class="muted" style="margin-top:0" id="do-resume"></p>
+    <div class="foot-actions" style="flex-direction:column;align-items:stretch">
+      <button class="pri" id="o-k360">⬇ Fichier pour KILIMA 360 (.json) — à remettre au DFI</button>
+      <button id="o-csv">⬇ Export Excel (CSV)</button>
+      <button id="o-print">🖨 Rapport imprimable (avec signatures)</button>
+      <button id="o-save">💾 Sauvegarder le fichier de travail (.k360trav.json)</button>
+      <button id="o-load">📂 Reprendre un fichier de travail…</button>
+      <button id="o-reset" style="color:#b42318">Nouvel inventaire (efface les comptages de cet ordinateur)</button>
+    </div>
+    <div class="err" id="o-err"></div>
+  </div>
+</dialog>
+
+<input type="file" id="fichier" accept=".json,application/json" style="display:none">
+
+<script>
+"use strict";
+const CATALOGUE = __CATALOGUE__;
+const CLE = 'k360_inventaire_v1';
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const num = v => { const n = Number(String(v).replace(',', '.')); return Number.isFinite(n) && n >= 0 ? n : null; };
+const fmt = n => new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 3 }).format(n);
+const maintenant = () => new Date().toISOString();
+
+let etat = null;  // {site, agent, catalogueCharge, debut, nouveaux:[{reference,designation,categorie,unite}], comptages:{REF:[{q,lieu,t}]}}
+let courant = null; // référence en cours de comptage
+
+function sauver() { try { localStorage.setItem(CLE, JSON.stringify(etat)); } catch (e) { alert('Enregistrement local impossible : ' + e.message + '\nUtilisez « Sauvegarder le fichier » pour ne rien perdre.'); } }
+function charger() { try { const b = localStorage.getItem(CLE); return b ? JSON.parse(b) : null; } catch { return null; } }
+
+function articles() {
+  const base = etat.catalogueCharge ? CATALOGUE : [];
+  return base.concat(etat.nouveaux.map(a => ({ ...a, nouveau: true })));
+}
+function totalDe(ref) { return (etat.comptages[ref] || []).reduce((s, c) => s + c.q, 0); }
+function comptes() { return Object.keys(etat.comptages).filter(r => (etat.comptages[r] || []).length); }
+
+// ── Rendu ────────────────────────────────────────────────────────────
+function entete() {
+  $('#h-site').textContent = `${etat.site} · ${etat.agent}`;
+  const arts = articles(), faits = comptes().length;
+  const lignes = Object.values(etat.comptages).reduce((s, l) => s + l.length, 0);
+  $('#h-stats').innerHTML = `<b>${faits}</b> / ${arts.length} articles comptés<br>${lignes} ligne(s) de comptage`;
+}
+function rendre() {
+  entete();
+  const q = norm($('#f-q').value.trim()), cat = $('#f-cat').value, filtre = $('#f-etat').value;
+  const arts = articles().filter(a => {
+    if (cat && a.categorie !== cat) return false;
+    const n = (etat.comptages[a.reference] || []).length > 0;
+    if (filtre === 'acompter' && n) return false;
+    if (filtre === 'comptes' && !n) return false;
+    if (filtre === 'nouveaux' && !a.nouveau) return false;
+    return !q || norm(a.reference + ' ' + a.designation + ' ' + (a.categorie || '')).includes(q);
+  });
+  const vue = arts.slice(0, 300);
+  $('#liste').innerHTML = vue.map(a => {
+    const t = totalDe(a.reference), n = (etat.comptages[a.reference] || []).length;
+    return `<div class="art ${n ? 'ok' : ''} ${a.nouveau ? 'new' : ''}">
+      <div class="a-main"><div class="a-des">${esc(a.designation)}${a.nouveau ? '<span class="badge n">créé ici</span>' : ''}</div>
+      <div class="a-ref">${esc(a.reference)} · ${esc(a.unite || 'Unités')}${a.categorie ? ' · ' + esc(a.categorie) : ''}</div></div>
+      <div class="a-tot">${n ? `<b>${fmt(t)}</b><span>${n} comptage(s)</span>` : '<span class="muted">non compté</span>'}</div>
+      <button class="pri" data-compter="${esc(a.reference)}">${n ? '+ Recompter' : 'Compter'}</button>
+    </div>`;
+  }).join('') + (arts.length > 300 ? `<div class="vide">${arts.length - 300} autres articles — affinez la recherche.</div>` : '') || '<div class="vide">Aucun article ne correspond. Créez-le avec « + Nouvel article ».</div>';
+  document.querySelectorAll('[data-compter]').forEach(b => b.onclick = () => ouvrirComptage(b.dataset.compter));
+}
+
+// ── Comptage ─────────────────────────────────────────────────────────
+function ouvrirComptage(ref) {
+  const a = articles().find(x => x.reference === ref); if (!a) return;
+  courant = ref;
+  $('#dc-titre').textContent = a.designation.slice(0, 44);
+  $('#dc-info').textContent = `${a.reference} · ${a.unite || 'Unités'}${a.categorie ? ' · ' + a.categorie : ''}`;
+  $('#dc-qte').value = ''; $('#dc-lieu').value = ''; $('#dc-err').textContent = '';
+  rendreComptages();
+  $('#d-compte').showModal(); $('#dc-qte').focus();
+}
+function rendreComptages() {
+  const l = etat.comptages[courant] || [];
+  $('#dc-liste').innerHTML = l.length ? `<b>Déjà compté : ${fmt(totalDe(courant))}</b>` + l.map((c, i) =>
+    `<div class="cpt"><span>${fmt(c.q)}${c.lieu ? ' — ' + esc(c.lieu) : ''}<br><small class="muted">${new Date(c.t).toLocaleString('fr-FR')}</small></span><button data-suppr="${i}">Retirer</button></div>`).join('')
+    : '<span class="muted">Aucun comptage pour cet article.</span>';
+  document.querySelectorAll('[data-suppr]').forEach(b => b.onclick = () => {
+    if (!confirm('Retirer cette ligne de comptage ?')) return;
+    etat.comptages[courant].splice(Number(b.dataset.suppr), 1);
+    if (!etat.comptages[courant].length) delete etat.comptages[courant];
+    sauver(); rendreComptages(); rendre();
+  });
+}
+function validerComptage() {
+  const q = num($('#dc-qte').value);
+  if (q === null) { $('#dc-err').textContent = 'Quantité invalide.'; return; }
+  (etat.comptages[courant] = etat.comptages[courant] || []).push({ q, lieu: $('#dc-lieu').value.trim(), t: maintenant() });
+  sauver(); $('#dc-qte').value = ''; $('#dc-lieu').value = ''; $('#dc-err').textContent = '';
+  rendreComptages(); rendre(); $('#dc-qte').focus();
+}
+
+// ── Nouvel article ───────────────────────────────────────────────────
+function prochaineRef() {
+  let n = 0; const re = /^NV-0*(\d+)$/i;
+  articles().forEach(a => { const m = re.exec(a.reference); if (m) n = Math.max(n, Number(m[1])); });
+  return 'NV-' + String(n + 1).padStart(4, '0');
+}
+function creerArticle() {
+  const ref = $('#da-ref').value.trim().toUpperCase(), des = $('#da-des').value.trim();
+  if (!ref || des.length < 2) { $('#da-err').textContent = 'Référence et désignation complètes requises.'; return; }
+  if (articles().some(a => a.reference.toUpperCase() === ref)) { $('#da-err').textContent = 'Cette référence existe déjà — recherchez-la pour la compter.'; return; }
+  etat.nouveaux.push({ reference: ref, designation: des, categorie: $('#da-cat').value.trim(), unite: $('#da-unite').value.trim() || 'Unités' });
+  sauver(); $('#d-art').close(); majCategories(); rendre(); ouvrirComptage(ref);
+}
+
+// ── Exports ──────────────────────────────────────────────────────────
+function telecharger(nom, contenu, type) {
+  const url = URL.createObjectURL(new Blob([contenu], { type }));
+  const a = document.createElement('a'); a.href = url; a.download = nom; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 20000);
+}
+const slug = () => (etat.site + '-' + new Date().toISOString().slice(0, 10)).replace(/[^\w-]+/g, '_');
+function lignesExport() {
+  return comptes().map(ref => {
+    const a = articles().find(x => x.reference === ref) || { reference: ref, designation: ref, unite: 'Unités', categorie: '' };
+    return { reference: a.reference, designation: a.designation, categorie: a.categorie || '', unite: a.unite || 'Unités',
+      ...(a.prix_achat != null ? { prix_achat: a.prix_achat } : {}), ...(a.prix_vente != null ? { prix_vente: a.prix_vente } : {}),
+      nouveau: !!a.nouveau, quantite: totalDe(ref),
+      comptages: (etat.comptages[ref] || []).map(c => ({ quantite: c.q, emplacement: c.lieu || '', heure: c.t })) };
+  }).sort((x, y) => x.designation.localeCompare(y.designation, 'fr'));
+}
+function exportK360() {
+  if (!comptes().length) { $('#o-err').textContent = 'Aucun comptage à exporter.'; return; }
+  telecharger(`inventaire-${slug()}.k360.json`, JSON.stringify({
+    app: 'kilima360-inventaire', version: 1, site: etat.site, agent: etat.agent,
+    debut: etat.debut, exporte: maintenant(), lignes: lignesExport() }, null, 1), 'application/json');
+  $('#o-err').innerHTML = '<span class="okmsg">Fichier téléchargé. Remettez-le au DFI : il s’importe dans Kilima 360 → Stocks → Rapports → Inventaires → « Importer un comptage ».</span>';
+}
+function exportCSV() {
+  if (!comptes().length) { $('#o-err').textContent = 'Aucun comptage à exporter.'; return; }
+  const l = ['Reference;Designation;Categorie;Unite;Quantite comptee;Nb comptages;Nouveau;Detail emplacements'];
+  lignesExport().forEach(x => l.push([x.reference, x.designation, x.categorie, x.unite,
+    String(x.quantite).replace('.', ','), x.comptages.length, x.nouveau ? 'OUI' : '',
+    x.comptages.map(c => `${String(c.quantite).replace('.', ',')}${c.emplacement ? ' @ ' + c.emplacement : ''}`).join(' | ')]
+    .map(v => '"' + String(v).replace(/"/g, '""') + '"').join(';')));
+  telecharger(`inventaire-${slug()}.csv`, '﻿' + l.join('\r\n'), 'text/csv;charset=utf-8');
+}
+function imprimer() {
+  $('#p-site').textContent = etat.site;
+  $('#p-meta').textContent = `Agent : ${etat.agent} · Démarré le ${new Date(etat.debut).toLocaleString('fr-FR')} · Édité le ${new Date().toLocaleString('fr-FR')} · ${comptes().length} article(s) compté(s)`;
+  const zone = document.createElement('div'); zone.id = 'printzone';
+  zone.innerHTML = `<table class="ptable"><tr><th>Référence</th><th>Désignation</th><th>Unité</th><th>Qté comptée</th><th>Détail</th></tr>` +
+    lignesExport().map(x => `<tr><td>${esc(x.reference)}</td><td>${esc(x.designation)}${x.nouveau ? ' (créé)' : ''}</td><td>${esc(x.unite)}</td><td style="text-align:right"><b>${fmt(x.quantite)}</b></td><td>${x.comptages.map(c => fmt(c.quantite) + (c.emplacement ? ' @ ' + esc(c.emplacement) : '')).join(' · ')}</td></tr>`).join('') +
+    `</table><p style="margin-top:28px">Agent compteur : ____________________&nbsp;&nbsp;&nbsp; Gestionnaire du dépôt : ____________________&nbsp;&nbsp;&nbsp; Contrôle / DFI : ____________________</p>`;
+  document.body.appendChild(zone); $('#d-outils').close(); window.print(); zone.remove();
+}
+function sauvegarderTravail() {
+  telecharger(`sauvegarde-${slug()}.k360trav.json`, JSON.stringify(etat), 'application/json');
+  $('#o-err').innerHTML = '<span class="okmsg">Sauvegarde téléchargée. Gardez-la sur une clé USB.</span>';
+}
+function reprendreFichier(apres) {
+  const inp = $('#fichier');
+  inp.onchange = () => {
+    const f = inp.files[0]; inp.value = ''; if (!f) return;
+    const r = new FileReader();
+    r.onload = () => { try {
+      const d = JSON.parse(r.result);
+      if (!d || typeof d !== 'object' || !d.site || !d.comptages) throw new Error('Ce fichier n’est pas une sauvegarde d’inventaire.');
+      etat = { site: String(d.site), agent: String(d.agent || ''), catalogueCharge: !!d.catalogueCharge, debut: d.debut || maintenant(), nouveaux: Array.isArray(d.nouveaux) ? d.nouveaux : [], comptages: d.comptages && typeof d.comptages === 'object' ? d.comptages : {} };
+      sauver(); demarrerUI(); apres && apres();
+    } catch (e) { alert('Lecture impossible : ' + e.message); } };
+    r.readAsText(f);
+  };
+  inp.click();
+}
+
+// ── Démarrage ────────────────────────────────────────────────────────
+function majCategories() {
+  const cats = [...new Set(articles().map(a => a.categorie).filter(Boolean))].sort();
+  $('#f-cat').innerHTML = '<option value="">Toutes catégories</option>' + cats.map(c => `<option>${esc(c)}</option>`).join('');
+  $('#cats').innerHTML = cats.map(c => `<option value="${esc(c)}">`).join('');
+}
+function demarrerUI() {
+  $('#ecran-config').style.display = 'none';
+  $('#ecran-main').style.display = '';
+  majCategories(); rendre();
+}
+document.addEventListener('DOMContentLoaded', () => {
+  document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
+  $('#c-site').onchange = () => {
+    $('#c-autre-box').style.display = $('#c-site').value === '__autre__' ? '' : 'none';
+    const kako = $('#c-site').selectedOptions[0].dataset.cat === '1';
+    $('#c-note').textContent = kako ? `Le catalogue KAKO (${CATALOGUE.length} articles) sera préchargé : recherchez et comptez. Les articles introuvables se créent sur place.`
+      : 'Aucun catalogue préchargé pour ce site : créez les articles au fil du comptage (référence proposée automatiquement).';
+  };
+  $('#c-site').onchange();
+  $('#c-go').onclick = () => {
+    const brut = $('#c-site').value, site = brut === '__autre__' ? $('#c-autre').value.trim() : brut;
+    const agent = $('#c-agent').value.trim();
+    if (!site || agent.length < 2) { $('#c-err').textContent = 'Choisissez le site et indiquez le nom de l’agent.'; return; }
+    etat = { site, agent, catalogueCharge: brut !== '__autre__' && $('#c-site').selectedOptions[0].dataset.cat === '1', debut: maintenant(), nouveaux: [], comptages: {} };
+    sauver(); demarrerUI();
+  };
+  $('#c-reprendre').onclick = () => reprendreFichier();
+  $('#f-q').oninput = rendre; $('#f-cat').onchange = rendre; $('#f-etat').onchange = rendre;
+  $('#f-q').addEventListener('keydown', e => { if (e.key === 'Enter') { const b = document.querySelector('[data-compter]'); if (b) b.click(); } });
+  $('#b-nouvel-article').onclick = () => { $('#da-ref').value = prochaineRef(); $('#da-des').value = $('#f-q').value.trim(); $('#da-cat').value = ''; $('#da-unite').value = 'Unités'; $('#da-err').textContent = ''; $('#d-art').showModal(); $('#da-des').focus(); };
+  $('#da-ok').onclick = creerArticle;
+  $('#dc-ok').onclick = validerComptage;
+  $('#dc-qte').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); validerComptage(); } });
+  $('#dc-lieu').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); validerComptage(); } });
+  $('#b-menu').onclick = () => { if (!etat) { alert('Commencez d’abord l’inventaire (site + agent).'); return; } $('#do-resume').textContent = `${comptes().length} article(s) compté(s) — ${Object.values(etat.comptages).reduce((s, l) => s + l.length, 0)} ligne(s).`; $('#o-err').textContent = ''; $('#d-outils').showModal(); };
+  $('#o-k360').onclick = exportK360; $('#o-csv').onclick = exportCSV; $('#o-print').onclick = imprimer;
+  $('#o-save').onclick = sauvegarderTravail;
+  $('#o-load').onclick = () => reprendreFichier(() => $('#d-outils').close());
+  $('#o-reset').onclick = () => {
+    if (!confirm('Effacer tous les comptages de cet ordinateur ?\nUne sauvegarde va d’abord être téléchargée.')) return;
+    if (etat && comptes().length) sauvegarderTravail();
+    localStorage.removeItem(CLE); location.reload();
+  };
+  const repris = charger();
+  if (repris && repris.site) { etat = repris; demarrerUI(); }
+});
+</script>
+</body>
+</html>

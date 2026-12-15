@@ -47,6 +47,7 @@
   "api/stock/depots-etat",
   "api/stock/transferts",
   "api/stock/inventaires",
+  "api/stock/inventaires/importer",
   "api/stock/inventaires/<uuid:inventaire_id>/decision",
   "api/cuisine/config",
   "api/cuisine/fiches",
