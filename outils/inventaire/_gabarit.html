@@ -136,6 +136,29 @@ dialog::backdrop{background:#18334299}
   <div class="d-foot"><button data-close>Fermer</button><button class="pri" id="dc-ok">Ajouter ce comptage</button></div>
 </dialog>
 
+<!-- Dialogue mouvement journalier -->
+<dialog id="d-mvt">
+  <div class="d-head"><span id="dm-titre">Mouvement du jour</span><button data-close>×</button></div>
+  <div class="d-body">
+    <div class="muted" id="dm-info"></div>
+    <p class="muted" style="margin:8px 0 0">À saisir <b>chaque fin de journée</b> pour ce qui a bougé APRÈS le comptage : le stock au 31/12 = quantité comptée + achats − ventes.</p>
+    <label>Type de mouvement</label>
+    <select id="dm-sens">
+      <option value="sortie|Vente">Vente (sortie de stock)</option>
+      <option value="entree|Achat reçu">Achat reçu (entrée en stock)</option>
+      <option value="sortie|Autre sortie">Autre sortie (casse, transfert…)</option>
+      <option value="entree|Autre entrée">Autre entrée (retour client…)</option>
+    </select>
+    <label>Quantité</label>
+    <input id="dm-qte" class="bigqty" type="number" min="0" step="any" inputmode="decimal">
+    <label>Référence / note (n° facture, bénéficiaire…)</label>
+    <input id="dm-note" placeholder="ex. Facture 0456 · client Mwamba">
+    <div id="dm-liste" style="margin-top:12px"></div>
+    <div class="err" id="dm-err"></div>
+  </div>
+  <div class="d-foot"><button data-close>Fermer</button><button class="pri" id="dm-ok">Enregistrer le mouvement</button></div>
+</dialog>
+
 <!-- Dialogue nouvel article -->
 <dialog id="d-art">
   <div class="d-head"><span>Nouvel article</span><button data-close>×</button></div>
@@ -181,7 +204,7 @@ const num = v => { const n = Number(String(v).replace(',', '.')); return Number.
 const fmt = n => new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 3 }).format(n);
 const maintenant = () => new Date().toISOString();
 
-let etat = null;  // {site, agent, catalogueCharge, debut, nouveaux:[{reference,designation,categorie,unite}], comptages:{REF:[{q,lieu,t}]}}
+let etat = null;  // {site, agent, catalogueCharge, debut, nouveaux:[...], comptages:{REF:[{q,lieu,t}]}, mouvements:{REF:[{s,q,motif,note,t}]}}
 let courant = null; // référence en cours de comptage
 
 function sauver() { try { localStorage.setItem(CLE, JSON.stringify(etat)); } catch (e) { alert('Enregistrement local impossible : ' + e.message + '\nUtilisez « Sauvegarder le fichier » pour ne rien perdre.'); } }
@@ -193,6 +216,11 @@ function articles() {
 }
 function totalDe(ref) { return (etat.comptages[ref] || []).reduce((s, c) => s + c.q, 0); }
 function comptes() { return Object.keys(etat.comptages).filter(r => (etat.comptages[r] || []).length); }
+// Mouvements journaliers APRÈS comptage (achats reçus / ventes) : le stock
+// final au 31/12 = quantité comptée + entrées − sorties.
+function mouvementsDe(ref) { return etat.mouvements[ref] || []; }
+function netMouvements(ref) { return mouvementsDe(ref).reduce((s, m) => s + (m.s === 'entree' ? m.q : -m.q), 0); }
+function stockFinal(ref) { return totalDe(ref) + netMouvements(ref); }
 
 // ── Rendu ────────────────────────────────────────────────────────────
 function entete() {
@@ -214,15 +242,17 @@ function rendre() {
   });
   const vue = arts.slice(0, 300);
   $('#liste').innerHTML = vue.map(a => {
-    const t = totalDe(a.reference), n = (etat.comptages[a.reference] || []).length;
+    const n = (etat.comptages[a.reference] || []).length, net = netMouvements(a.reference), nm = mouvementsDe(a.reference).length;
     return `<div class="art ${n ? 'ok' : ''} ${a.nouveau ? 'new' : ''}">
       <div class="a-main"><div class="a-des">${esc(a.designation)}${a.nouveau ? '<span class="badge n">créé ici</span>' : ''}</div>
       <div class="a-ref">${esc(a.reference)} · ${esc(a.unite || 'Unités')}${a.categorie ? ' · ' + esc(a.categorie) : ''}</div></div>
-      <div class="a-tot">${n ? `<b>${fmt(t)}</b><span>${n} comptage(s)</span>` : '<span class="muted">non compté</span>'}</div>
+      <div class="a-tot">${n ? `<b>${fmt(stockFinal(a.reference))}</b><span>compté ${fmt(totalDe(a.reference))} · ${n} cpt${nm ? ` · mvts ${net >= 0 ? '+' : ''}${fmt(net)}` : ''}</span>` : '<span class="muted">non compté</span>'}</div>
+      ${n ? `<button data-mvt="${esc(a.reference)}" title="Vente ou achat du jour">± Mvt</button>` : ''}
       <button class="pri" data-compter="${esc(a.reference)}">${n ? '+ Recompter' : 'Compter'}</button>
     </div>`;
   }).join('') + (arts.length > 300 ? `<div class="vide">${arts.length - 300} autres articles — affinez la recherche.</div>` : '') || '<div class="vide">Aucun article ne correspond. Créez-le avec « + Nouvel article ».</div>';
   document.querySelectorAll('[data-compter]').forEach(b => b.onclick = () => ouvrirComptage(b.dataset.compter));
+  document.querySelectorAll('[data-mvt]').forEach(b => b.onclick = () => ouvrirMouvement(b.dataset.mvt));
 }
 
 // ── Comptage ─────────────────────────────────────────────────────────
@@ -255,6 +285,38 @@ function validerComptage() {
   rendreComptages(); rendre(); $('#dc-qte').focus();
 }
 
+// ── Mouvements journaliers ───────────────────────────────────────────
+function ouvrirMouvement(ref) {
+  const a = articles().find(x => x.reference === ref); if (!a) return;
+  courant = ref;
+  $('#dm-titre').textContent = a.designation.slice(0, 40);
+  $('#dm-info').textContent = `${a.reference} · compté ${fmt(totalDe(ref))} · stock au jour : ${fmt(stockFinal(ref))}`;
+  $('#dm-qte').value = ''; $('#dm-note').value = ''; $('#dm-err').textContent = '';
+  rendreMouvements();
+  $('#d-mvt').showModal(); $('#dm-qte').focus();
+}
+function rendreMouvements() {
+  const l = mouvementsDe(courant);
+  $('#dm-liste').innerHTML = l.length ? `<b>Mouvements saisis (net ${netMouvements(courant) >= 0 ? '+' : ''}${fmt(netMouvements(courant))}) :</b>` + l.map((m, i) =>
+    `<div class="cpt"><span>${m.s === 'entree' ? '+' : '−'}${fmt(m.q)} — ${esc(m.motif)}${m.note ? ' · ' + esc(m.note) : ''}<br><small class="muted">${new Date(m.t).toLocaleString('fr-FR')}</small></span><button data-msuppr="${i}">Retirer</button></div>`).join('')
+    : '<span class="muted">Aucun mouvement enregistré pour cet article.</span>';
+  document.querySelectorAll('[data-msuppr]').forEach(b => b.onclick = () => {
+    if (!confirm('Retirer ce mouvement ?')) return;
+    etat.mouvements[courant].splice(Number(b.dataset.msuppr), 1);
+    if (!etat.mouvements[courant].length) delete etat.mouvements[courant];
+    sauver(); rendreMouvements(); rendre();
+  });
+}
+function validerMouvement() {
+  const q = num($('#dm-qte').value);
+  if (!q) { $('#dm-err').textContent = 'Quantité invalide.'; return; }
+  const [s, motif] = $('#dm-sens').value.split('|');
+  if (s === 'sortie' && q > stockFinal(courant)) { $('#dm-err').textContent = `Sortie supérieure au stock du jour (${fmt(stockFinal(courant))}). Vérifiez la quantité ou recomptez l’article.`; return; }
+  (etat.mouvements[courant] = etat.mouvements[courant] || []).push({ s, q, motif, note: $('#dm-note').value.trim(), t: maintenant() });
+  sauver(); $('#dm-qte').value = ''; $('#dm-note').value = ''; $('#dm-err').textContent = '';
+  rendreMouvements(); rendre(); $('#dm-qte').focus();
+}
+
 // ── Nouvel article ───────────────────────────────────────────────────
 function prochaineRef() {
   let n = 0; const re = /^NV-0*(\d+)$/i;
@@ -281,8 +343,10 @@ function lignesExport() {
     const a = articles().find(x => x.reference === ref) || { reference: ref, designation: ref, unite: 'Unités', categorie: '' };
     return { reference: a.reference, designation: a.designation, categorie: a.categorie || '', unite: a.unite || 'Unités',
       ...(a.prix_achat != null ? { prix_achat: a.prix_achat } : {}), ...(a.prix_vente != null ? { prix_vente: a.prix_vente } : {}),
-      nouveau: !!a.nouveau, quantite: totalDe(ref),
-      comptages: (etat.comptages[ref] || []).map(c => ({ quantite: c.q, emplacement: c.lieu || '', heure: c.t })) };
+      nouveau: !!a.nouveau,
+      quantite: stockFinal(ref), quantite_comptee: totalDe(ref),
+      comptages: (etat.comptages[ref] || []).map(c => ({ quantite: c.q, emplacement: c.lieu || '', heure: c.t })),
+      mouvements: mouvementsDe(ref).map(m => ({ sens: m.s, quantite: m.q, motif: m.motif, note: m.note || '', heure: m.t })) };
   }).sort((x, y) => x.designation.localeCompare(y.designation, 'fr'));
 }
 function exportK360() {
@@ -294,19 +358,25 @@ function exportK360() {
 }
 function exportCSV() {
   if (!comptes().length) { $('#o-err').textContent = 'Aucun comptage à exporter.'; return; }
-  const l = ['Reference;Designation;Categorie;Unite;Quantite comptee;Nb comptages;Nouveau;Detail emplacements'];
-  lignesExport().forEach(x => l.push([x.reference, x.designation, x.categorie, x.unite,
-    String(x.quantite).replace('.', ','), x.comptages.length, x.nouveau ? 'OUI' : '',
-    x.comptages.map(c => `${String(c.quantite).replace('.', ',')}${c.emplacement ? ' @ ' + c.emplacement : ''}`).join(' | ')]
-    .map(v => '"' + String(v).replace(/"/g, '""') + '"').join(';')));
+  const l = ['Reference;Designation;Categorie;Unite;Quantite comptee;Entrees apres comptage;Sorties apres comptage;Stock final;Nb comptages;Nouveau;Detail emplacements;Detail mouvements'];
+  lignesExport().forEach(x => {
+    const entrees = x.mouvements.filter(m => m.sens === 'entree').reduce((s, m) => s + m.quantite, 0);
+    const sorties = x.mouvements.filter(m => m.sens === 'sortie').reduce((s, m) => s + m.quantite, 0);
+    l.push([x.reference, x.designation, x.categorie, x.unite,
+      String(x.quantite_comptee).replace('.', ','), String(entrees).replace('.', ','), String(sorties).replace('.', ','), String(x.quantite).replace('.', ','),
+      x.comptages.length, x.nouveau ? 'OUI' : '',
+      x.comptages.map(c => `${String(c.quantite).replace('.', ',')}${c.emplacement ? ' @ ' + c.emplacement : ''}`).join(' | '),
+      x.mouvements.map(m => `${m.sens === 'entree' ? '+' : '-'}${String(m.quantite).replace('.', ',')} ${m.motif}${m.note ? ' (' + m.note + ')' : ''} le ${new Date(m.heure).toLocaleDateString('fr-FR')}`).join(' | ')]
+      .map(v => '"' + String(v).replace(/"/g, '""') + '"').join(';'));
+  });
   telecharger(`inventaire-${slug()}.csv`, '﻿' + l.join('\r\n'), 'text/csv;charset=utf-8');
 }
 function imprimer() {
   $('#p-site').textContent = etat.site;
   $('#p-meta').textContent = `Agent : ${etat.agent} · Démarré le ${new Date(etat.debut).toLocaleString('fr-FR')} · Édité le ${new Date().toLocaleString('fr-FR')} · ${comptes().length} article(s) compté(s)`;
   const zone = document.createElement('div'); zone.id = 'printzone';
-  zone.innerHTML = `<table class="ptable"><tr><th>Référence</th><th>Désignation</th><th>Unité</th><th>Qté comptée</th><th>Détail</th></tr>` +
-    lignesExport().map(x => `<tr><td>${esc(x.reference)}</td><td>${esc(x.designation)}${x.nouveau ? ' (créé)' : ''}</td><td>${esc(x.unite)}</td><td style="text-align:right"><b>${fmt(x.quantite)}</b></td><td>${x.comptages.map(c => fmt(c.quantite) + (c.emplacement ? ' @ ' + esc(c.emplacement) : '')).join(' · ')}</td></tr>`).join('') +
+  zone.innerHTML = `<table class="ptable"><tr><th>Référence</th><th>Désignation</th><th>Unité</th><th>Qté comptée</th><th>Mvts après comptage</th><th>Stock final</th><th>Détail</th></tr>` +
+    lignesExport().map(x => { const net = x.quantite - x.quantite_comptee; return `<tr><td>${esc(x.reference)}</td><td>${esc(x.designation)}${x.nouveau ? ' (créé)' : ''}</td><td>${esc(x.unite)}</td><td style="text-align:right">${fmt(x.quantite_comptee)}</td><td style="text-align:right">${x.mouvements.length ? (net >= 0 ? '+' : '') + fmt(net) : '—'}</td><td style="text-align:right"><b>${fmt(x.quantite)}</b></td><td>${x.comptages.map(c => fmt(c.quantite) + (c.emplacement ? ' @ ' + esc(c.emplacement) : '')).join(' · ')}${x.mouvements.length ? '<br>Mvts : ' + x.mouvements.map(m => (m.sens === 'entree' ? '+' : '−') + fmt(m.quantite) + ' ' + esc(m.motif) + (m.note ? ' (' + esc(m.note) + ')' : '')).join(' · ') : ''}</td></tr>`; }).join('') +
     `</table><p style="margin-top:28px">Agent compteur : ____________________&nbsp;&nbsp;&nbsp; Gestionnaire du dépôt : ____________________&nbsp;&nbsp;&nbsp; Contrôle / DFI : ____________________</p>`;
   document.body.appendChild(zone); $('#d-outils').close(); window.print(); zone.remove();
 }
@@ -322,7 +392,7 @@ function reprendreFichier(apres) {
     r.onload = () => { try {
       const d = JSON.parse(r.result);
       if (!d || typeof d !== 'object' || !d.site || !d.comptages) throw new Error('Ce fichier n’est pas une sauvegarde d’inventaire.');
-      etat = { site: String(d.site), agent: String(d.agent || ''), catalogueCharge: !!d.catalogueCharge, debut: d.debut || maintenant(), nouveaux: Array.isArray(d.nouveaux) ? d.nouveaux : [], comptages: d.comptages && typeof d.comptages === 'object' ? d.comptages : {} };
+      etat = { site: String(d.site), agent: String(d.agent || ''), catalogueCharge: !!d.catalogueCharge, debut: d.debut || maintenant(), nouveaux: Array.isArray(d.nouveaux) ? d.nouveaux : [], comptages: d.comptages && typeof d.comptages === 'object' ? d.comptages : {}, mouvements: d.mouvements && typeof d.mouvements === 'object' ? d.mouvements : {} };
       sauver(); demarrerUI(); apres && apres();
     } catch (e) { alert('Lecture impossible : ' + e.message); } };
     r.readAsText(f);
@@ -354,7 +424,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const brut = $('#c-site').value, site = brut === '__autre__' ? $('#c-autre').value.trim() : brut;
     const agent = $('#c-agent').value.trim();
     if (!site || agent.length < 2) { $('#c-err').textContent = 'Choisissez le site et indiquez le nom de l’agent.'; return; }
-    etat = { site, agent, catalogueCharge: brut !== '__autre__' && $('#c-site').selectedOptions[0].dataset.cat === '1', debut: maintenant(), nouveaux: [], comptages: {} };
+    etat = { site, agent, catalogueCharge: brut !== '__autre__' && $('#c-site').selectedOptions[0].dataset.cat === '1', debut: maintenant(), nouveaux: [], comptages: {}, mouvements: {} };
     sauver(); demarrerUI();
   };
   $('#c-reprendre').onclick = () => reprendreFichier();
@@ -363,6 +433,9 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#b-nouvel-article').onclick = () => { $('#da-ref').value = prochaineRef(); $('#da-des').value = $('#f-q').value.trim(); $('#da-cat').value = ''; $('#da-unite').value = 'Unités'; $('#da-err').textContent = ''; $('#d-art').showModal(); $('#da-des').focus(); };
   $('#da-ok').onclick = creerArticle;
   $('#dc-ok').onclick = validerComptage;
+  $('#dm-ok').onclick = validerMouvement;
+  $('#dm-qte').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); validerMouvement(); } });
+  $('#dm-note').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); validerMouvement(); } });
   $('#dc-qte').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); validerComptage(); } });
   $('#dc-lieu').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); validerComptage(); } });
   $('#b-menu').onclick = () => { if (!etat) { alert('Commencez d’abord l’inventaire (site + agent).'); return; } $('#do-resume').textContent = `${comptes().length} article(s) compté(s) — ${Object.values(etat.comptages).reduce((s, l) => s + l.length, 0)} ligne(s).`; $('#o-err').textContent = ''; $('#d-outils').showModal(); };
@@ -375,7 +448,7 @@ document.addEventListener('DOMContentLoaded', () => {
     localStorage.removeItem(CLE); location.reload();
   };
   const repris = charger();
-  if (repris && repris.site) { etat = repris; demarrerUI(); }
+  if (repris && repris.site) { etat = repris; etat.mouvements = etat.mouvements || {}; demarrerUI(); }
 });
 </script>
 </body>

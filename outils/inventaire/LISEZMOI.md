@@ -18,6 +18,13 @@ n'importe quel navigateur et fonctionne **sans internet**.
    dépôt se **recompte** : les comptages s'additionnent (chaque ligne garde
    son emplacement et son heure, et peut être retirée).
 3. Article introuvable → « + Nouvel article » (référence NV-0001… proposée).
+3bis. **Chaque fin de journée**, jusqu'au 31/12 : bouton **« ± Mvt »** sur les
+   articles déjà comptés pour noter ce qui a bougé APRÈS le comptage —
+   vente (sortie), achat reçu (entrée), casse, retour — avec le n° de
+   facture. Le stock final = quantité comptée + achats − ventes ; c'est ce
+   stock final que le fichier d'export transmet à Kilima 360, article par
+   article, avec le détail des mouvements. Une sortie supérieure au stock
+   du jour est refusée.
 4. Tout est enregistré automatiquement sur l'ordinateur ; le menu
    « Exporter / outils » permet en plus de **sauvegarder le fichier de
    travail** (clé USB) et de le reprendre sur un autre poste.
