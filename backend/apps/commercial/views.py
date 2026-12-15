@@ -24,7 +24,7 @@ from apps.commercial.models import PointVente
 from apps.commercial.serializers import PointVenteSerializer
 
 import re
-from datetime import date
+from datetime import date, datetime
 
 from django.db import transaction
 from rest_framework.response import Response
@@ -38,7 +38,8 @@ from core.auth import assert_acces_societe, assert_role
 from apps.tresorerie.views import _session_ouverte, _soldes
 from apps.stocks.models import Article, Depot, MouvementStock
 from apps.tresorerie.models import Avance, Caisse, CompteBancaire, Justification, MouvementCaisse, SessionCaisse
-from apps.commercial.models import AdditionTable, Commande, Devis, Facture, FraisFacture, FraisReception, LigneAddition, LigneCommande, LigneFacture, LigneReception, ListePrix, PaiementFacture, PointVente, Reception, TableSalle, TarifArticle
+from apps.commercial.models import AdditionTable, Commande, Devis, Facture, FraisFacture, FraisReception, LigneAddition, LigneCommande, LigneFacture, LigneReception, ListePrix, PaiementFacture, PointVente, Reception, TableSalle, TarifArticle, TarifRegle
+from apps.commercial import tarifs as tarifs_lib
 from apps.transport.models import Course
 from apps.comptabilite.models import Compte, LigneEcriture
 from core.models import Societe, Tiers, Utilisateur
@@ -372,7 +373,21 @@ def _creer_facture(request, sid):
             if art is not None and not art.assujetti_tva:
                 taux = 0.0
             qte = float(l.get("qte", 0))
-            pu = float(l.get("prix_unitaire", 0))
+            res_tarif = None
+            if art is not None and type_ == "vente":
+                try:
+                    res_tarif = tarifs_lib.resoudre_prix(art, qte,
+                                                         tiers_id=tiers.id,
+                                                         quand=jour)
+                except tarifs_lib.TarifIntrouvable as e:
+                    return refus({"detail": str(e)}, status=422)
+            if l.get("prix_unitaire") is None and res_tarif:
+                pu = res_tarif["prix"]
+            else:
+                pu = float(l.get("prix_unitaire", 0))
+                if res_tarif:
+                    tarifs_lib.tracer_prix_force(request.user.id, art, numero,
+                                                 pu, res_tarif)
             if qte <= 0 or pu < 0:
                 return refus({"detail": "Ligne invalide (qte > 0, prix ≥ 0)."},
                                 status=422)
@@ -1224,6 +1239,122 @@ class ListePrixViewSet(MetierModelViewSet):
                                       for a in arts]})
 
 
+class TarifRegleViewSet(MetierViewSet):
+    """Règles de prix datées : tranches de quantité, lieux, prix clients.
+
+    Philosophie du classeur ciment : on ne modifie jamais une ancienne
+    ligne de tarif — un nouveau prix s'ajoute avec sa date d'effet, et
+    chaque vente applique le tarif en vigueur à sa date. La modification
+    se limite donc à désactiver une règle erronée (ou changer sa note)."""
+    lookup_url_kwarg = 'regle_id'
+
+    @action(detail=False, methods=['get', 'post'])
+    def regles(self, request):
+        sid = _societe_param(request)
+        if request.method == "POST":
+            _acces(request, sid)
+            payload = request.data or {}
+            art = Article.objects.filter(id=payload.get("article_id")).first()
+            if not art or str(art.societe_id) != str(sid):
+                return refus({"detail": "Article invalide."}, status=400)
+            tiers_id = payload.get("tiers_id") or None
+            lieu = (payload.get("lieu") or "").strip() or None
+            chantier = (payload.get("chantier") or "").strip() or None
+            if tiers_id and lieu:
+                return refus({"detail": "Une règle vise soit un client, soit un "
+                                        "lieu de livraison — pas les deux. Créez "
+                                        "deux règles si nécessaire."}, status=422)
+            if chantier and not tiers_id:
+                return refus({"detail": "Un chantier se rattache à un client."},
+                             status=422)
+            if tiers_id:
+                t = Tiers.objects.filter(id=tiers_id).first()
+                if not t or not tiers_disponible(t, sid):
+                    return refus({"detail": "Client invalide."}, status=400)
+            try:
+                jour = date.fromisoformat(str(payload.get("date_effet") or ""))
+            except ValueError:
+                return refus({"detail": "date_effet requise (AAAA-MM-JJ)."},
+                             status=422)
+            heure = (payload.get("heure") or "").strip()
+            if heure:
+                m = re.fullmatch(r"(\d{1,2}):(\d{2})", heure)
+                if not m or not (0 <= int(m.group(1)) <= 23 and
+                                 0 <= int(m.group(2)) <= 59):
+                    return refus({"detail": "Heure d'effet invalide (HH:MM)."},
+                                 status=422)
+                date_effet = datetime(jour.year, jour.month, jour.day,
+                                      int(m.group(1)), int(m.group(2)))
+            else:
+                date_effet = datetime(jour.year, jour.month, jour.day)
+            try:
+                prix = round(float(payload.get("prix")), 2)
+                qte_min = float(payload.get("qte_min") or 1)
+                qte_max = float(payload["qte_max"]) \
+                    if payload.get("qte_max") not in (None, "") else None
+            except (TypeError, ValueError):
+                return refus({"detail": "Prix et quantités numériques requis."},
+                             status=422)
+            if prix <= 0 or qte_min < 0 or (qte_max is not None
+                                            and qte_max < qte_min):
+                return refus({"detail": "Prix positif et tranche cohérente "
+                                        "(qte_max ≥ qte_min) requis."}, status=422)
+            devise = (payload.get("devise") or "USD").upper()
+            if devise not in ("USD", "CDF"):
+                return refus({"detail": "Devise USD ou CDF."}, status=422)
+            r = TarifRegle.objects.create(
+                societe_id=sid, article_id=art.id, date_effet=date_effet,
+                tiers_id=tiers_id, chantier=chantier, lieu=lieu,
+                qte_min=qte_min, qte_max=qte_max, devise=devise, prix=prix,
+                prix_ttc=bool(payload.get("prix_ttc")),
+                note=(payload.get("note") or "").strip() or None,
+                created_by=request.user.id, created_at=services.maintenant())
+            services.enregistrer_audit(request.user.id, "INSERT", "tarif_regle",
+                                       r.id, None,
+                                       {"article": art.code, "prix": prix,
+                                        "devise": devise,
+                                        "effet": date_effet.isoformat()})
+            return Response(tarifs_lib.regle_dict(r, articles={art.id: art}),
+                            status=201)
+        _acces(request, sid, ROLES_POS)
+        q = TarifRegle.objects.filter(societe_id=sid)
+        if request.query_params.get("article_id"):
+            q = q.filter(article_id=request.query_params["article_id"])
+        if request.query_params.get("actives") != "0":
+            q = q.filter(actif=True)
+        regles = list(q.order_by("article_id", "date_effet", "qte_min"))
+        articles = {a.id: a for a in Article.objects.filter(
+            id__in={r.article_id for r in regles})}
+        tiers_noms = {t.id: t.nom for t in Tiers.objects.filter(
+            id__in={r.tiers_id for r in regles if r.tiers_id})}
+        return Response({"taux_cdf": _taux_cdf(date.today()),
+                         "regles": [tarifs_lib.regle_dict(r, tiers_noms, articles)
+                                    for r in regles]})
+
+    @action(detail=True, methods=['patch'])
+    def regle_detail(self, request, regle_id):
+        r = TarifRegle.objects.filter(id=regle_id).first()
+        if not r:
+            return refus({"detail": "Règle introuvable."}, status=404)
+        _acces(request, r.societe_id)
+        payload = request.data or {}
+        champs = []
+        if "actif" in payload and payload["actif"] is not None:
+            r.actif = bool(payload["actif"])
+            champs.append("actif")
+        if "note" in payload:
+            r.note = (payload["note"] or "").strip() or None
+            champs.append("note")
+        if not champs:
+            return refus({"detail": "Un tarif ne se modifie pas : désactivez la "
+                                    "règle erronée et créez-en une nouvelle avec "
+                                    "sa date d'effet."}, status=422)
+        r.save(update_fields=champs)
+        services.enregistrer_audit(request.user.id, "UPDATE", "tarif_regle", r.id,
+                                   None, {"actif": bool(r.actif)})
+        return Response(tarifs_lib.regle_dict(r))
+
+
 def _pv_dict(p: PointVente) -> dict:
     lp = ListePrix.objects.filter(id=p.liste_prix_id).first() if p.liste_prix_id else None
     c = Caisse.objects.filter(id=p.caisse_id).first() if p.caisse_id else None
@@ -1427,13 +1558,39 @@ class ArticleViewSet(MetierModelViewSet):
 
     @action(detail=True, methods=['get'])
     def prix(self, request, article_id):
-        """Prix de vente résolu : tarif de liste (via PV ou direct), sinon défaut."""
+        """Prix de vente résolu : règle datée (tranche de quantité, lieu de
+        livraison, prix client), sinon tarif de liste (via PV ou direct),
+        sinon défaut. Paramètres : qte, tiers_id, lieu, chantier, date."""
         a = Article.objects.filter(id=article_id).first()
         if not a:
             return refus({"detail": "Article introuvable."}, status=404)
-        _acces(request, a.societe_id)
-        liste_prix_id = request.query_params.get("liste_prix_id")
-        point_vente_id = request.query_params.get("point_vente_id")
+        _acces(request, a.societe_id, ROLES_POS)
+        p = request.query_params
+        try:
+            qte = float(p.get("qte") or 1)
+        except ValueError:
+            qte = 1.0
+        quand = None
+        if p.get("date"):
+            try:
+                quand = date.fromisoformat(p["date"])
+            except ValueError:
+                pass
+        try:
+            res = tarifs_lib.resoudre_prix(
+                a, qte, tiers_id=p.get("tiers_id") or None,
+                lieu=p.get("lieu") or None, chantier=p.get("chantier") or None,
+                quand=quand)
+        except tarifs_lib.TarifIntrouvable as e:
+            return refus({"detail": str(e)}, status=422)
+        if res:
+            return Response({"article_id": str(a.id), "code": a.code,
+                             "prix": res["prix"], "source": res["source"],
+                             "libelle": res["libelle"],
+                             "prix_affiche": res["prix_affiche"],
+                             "devise": res["devise"], "prix_ttc": res["prix_ttc"]})
+        liste_prix_id = p.get("liste_prix_id")
+        point_vente_id = p.get("point_vente_id")
         if point_vente_id and not liste_prix_id:
             pv = PointVente.objects.filter(id=point_vente_id).first()
             liste_prix_id = pv.liste_prix_id if pv else None
@@ -1597,6 +1754,13 @@ def _lignes_addition_depuis(payload, sid, pv):
         if not 0 <= remise <= 100:
             return None, refus({"detail": "Remise de ligne invalide."}, status=422)
         prix = l.get("prix")
+        if prix is None:
+            try:
+                res_tarif = tarifs_lib.resoudre_prix(art, qte)
+            except tarifs_lib.TarifIntrouvable as e:
+                return None, refus({"detail": str(e)}, status=422)
+            if res_tarif:
+                prix = res_tarif["prix"]
         if prix is None and pv.liste_prix_id:
             t = TarifArticle.objects.filter(liste_prix_id=pv.liste_prix_id,
                                             article_id=art.id).first()
@@ -1865,7 +2029,13 @@ class PointDeVenteViewSet(MetierViewSet):
                    cle=f"pos.pin.{request.user.id}").exists(),
                # Plafond d'encaisse conseillé (USD équivalent) ; 0 = sans plafond.
                "plafond_usd": float(services.get_parametre(
-                   "caisse.plafond_usd", sid, "0") or 0)}
+                   "caisse.plafond_usd", sid, "0") or 0),
+               # Règles de prix datées : le POS recalcule le prix d'une ligne
+               # quand la quantité change (tranches) ou qu'un client est choisi.
+               "tarif_regles": [tarifs_lib.regle_dict(r) for r in
+                                TarifRegle.objects.filter(societe_id=sid,
+                                                          actif=True)
+                                .order_by("article_id", "date_effet", "qte_min")]}
         principale = Caisse.objects.filter(societe_id=sid, est_principale=True,
                                            actif=True).first()
         if principale:
@@ -2022,19 +2192,28 @@ class PointDeVenteViewSet(MetierViewSet):
                 erreur = _erreur_nature(art, "vente")
                 if erreur:
                     return refus({"detail": erreur}, status=400)
+                qte = float(l.get("qte", 0))
+                if qte <= 0:
+                    return refus({"detail": "Quantité invalide."}, status=422)
+                try:
+                    res_tarif = tarifs_lib.resoudre_prix(
+                        art, qte, tiers_id=tiers.id if client_reel else None)
+                except tarifs_lib.TarifIntrouvable as e:
+                    return refus({"detail": str(e)}, status=422)
                 prix = l.get("prix")
+                if prix is None and res_tarif:
+                    prix = res_tarif["prix"]
                 if prix is None and pv.liste_prix_id:
                     t = TarifArticle.objects.filter(liste_prix_id=pv.liste_prix_id,
                                                     article_id=art.id).first()
                     prix = float(t.prix) if t else None
                 if prix is None:
                     prix = float(art.prix_vente)
+                tarifs_lib.tracer_prix_force(request.user.id, art, numero,
+                                             prix, res_tarif)
                 remise = round((1 - (1 - float(l.get("remise_pct", 0)) / 100)
                                 * (1 - gr / 100)) * 100, 4)
                 taux = float(art.taux_tva) if art.assujetti_tva else 0.0
-                qte = float(l.get("qte", 0))
-                if qte <= 0:
-                    return refus({"detail": "Quantité invalide."}, status=422)
                 brut = round(qte * prix, 2)
                 ht = round(brut * (1 - remise / 100), 2)
                 tva = round(ht * taux / 100, 2)

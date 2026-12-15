@@ -236,7 +236,7 @@ from apps.approbations.models import (Requisition, RequisitionLigne, Requisition
 from apps.tresorerie.models import (Caisse, CompteBancaire, SessionCaisse, MouvementCaisse, Avance, Justification, JustificationLigne, BlocageBeneficiaire, Transfert)  # noqa: F401,E402
 from apps.comptabilite.models import (Compte, Exercice, Journal, Ecriture, LigneEcriture, RapprochementBancaire, PreparationTVA, AxeAnalytique, SectionAnalytique, VentilationAnalytique)  # noqa: F401,E402
 from apps.stocks.models import (Article, MouvementStock, Depot, StockDepot, TransfertDepot, LigneTransfertDepot, InventaireDepot, LigneInventaireDepot)  # noqa: F401,E402
-from apps.commercial.models import (Facture, LigneFacture, FraisFacture, PaiementFacture, Commande, LigneCommande, Reception, LigneReception, FraisReception, ListePrix, TarifArticle, PointVente, Devis, LigneDevis, Livraison, LigneLivraison)  # noqa: F401,E402
+from apps.commercial.models import (Facture, LigneFacture, FraisFacture, PaiementFacture, Commande, LigneCommande, Reception, LigneReception, FraisReception, ListePrix, TarifArticle, TarifRegle, PointVente, Devis, LigneDevis, Livraison, LigneLivraison)  # noqa: F401,E402
 from apps.hotel.models import (Chambre, Sejour, LigneSejour, FicheTechnique, LigneFicheTechnique, ConsommationCuisine, LigneConsommationCuisine)  # noqa: F401,E402
 from apps.transport.models import (Course, Camion, Chauffeur, ContratTransport, TarifContrat, CourseRequisition, PleinCarburant)  # noqa: F401,E402
 from apps.maintenance.models import (InterventionCamion, DocumentFlotte, PlanEntretien, BonConsommationStock, InterventionRequisition)  # noqa: F401,E402

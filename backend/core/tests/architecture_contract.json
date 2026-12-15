@@ -106,6 +106,8 @@
   "api/commercial/receptions/<uuid:reception_id>/facturer",
   "api/commercial/listes-prix",
   "api/commercial/listes-prix/<uuid:liste_id>/tarifs",
+  "api/commercial/tarifs-regles",
+  "api/commercial/tarifs-regles/<uuid:regle_id>",
   "api/commercial/points-vente",
   "api/commercial/points-vente/<uuid:pv_id>",
   "api/commercial/pos/contexte",
@@ -492,6 +494,10 @@
   "FraisReception": {
    "app": "commercial",
    "table": "frais_reception"
+  },
+  "TarifRegle": {
+   "app": "commercial",
+   "table": "tarif_regle"
   },
   "ListePrix": {
    "app": "commercial",

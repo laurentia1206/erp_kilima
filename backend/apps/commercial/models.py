@@ -193,6 +193,39 @@ class FraisReception(models.Model):
         db_table = "frais_reception"
 
 
+class TarifRegle(models.Model):
+    """Règle de prix datée : grille par tranches de quantité, prix par lieu
+    de livraison (hors zone) ou prix négocié par client (et chantier).
+
+    Une règle appartient à UNE société (le vendeur) : la grille ciment de
+    DAKAM s'applique quand DAKAM vend, y compris à KAKO en intragroupe.
+    Un nouveau tarif = une nouvelle ligne avec sa date d'effet ; l'historique
+    reste et chaque vente prend le tarif en vigueur à sa date.
+    """
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    societe_id = models.UUIDField()
+    article_id = models.UUIDField()
+    date_effet = models.DateTimeField()
+    # Portée : les deux vides = grille standard du site ; tiers_id = prix
+    # négocié client ; lieu = prix du lieu de livraison. Jamais les deux.
+    tiers_id = models.UUIDField(null=True, blank=True)
+    chantier = models.CharField(max_length=128, null=True, blank=True)
+    lieu = models.CharField(max_length=128, null=True, blank=True)
+    qte_min = models.DecimalField(max_digits=18, decimal_places=3, default=1)
+    qte_max = models.DecimalField(max_digits=18, decimal_places=3, null=True, blank=True)
+    devise = models.CharField(max_length=8, default="USD")
+    prix = models.DecimalField(max_digits=18, decimal_places=2)
+    prix_ttc = models.BooleanField(default=False)
+    note = models.CharField(max_length=255, null=True, blank=True)
+    actif = models.BooleanField(default=True)
+    created_by = models.UUIDField(null=True, blank=True)
+    created_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        managed = True
+        db_table = "tarif_regle"
+
+
 class ListePrix(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     societe_id = models.UUIDField()

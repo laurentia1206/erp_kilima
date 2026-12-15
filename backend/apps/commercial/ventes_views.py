@@ -159,8 +159,15 @@ def _devis_dict(d: Devis, detail: bool = True) -> dict:
     return out
 
 
-def _calculer_lignes(d: Devis, societe_id, lignes_in: list[dict]):
-    """(Re)construit les lignes du devis et ses totaux — retourne None ou Response."""
+def _calculer_lignes(d: Devis, societe_id, lignes_in: list[dict],
+                     lieu: str | None = None, user_id=None):
+    """(Re)construit les lignes du devis et ses totaux — retourne None ou Response.
+
+    Le prix d'une ligne sans prix saisi vient des règles de prix datées
+    (prix client/chantier, prix du lieu de livraison, grille par tranches),
+    sinon du prix par défaut de l'article. Un prix saisi qui déroge au
+    tarif en vigueur est journalisé (PRIX_FORCE)."""
+    from apps.commercial import tarifs as tarifs_lib
     tva_defaut = float(services.get_parametre("tva.taux_defaut", societe_id, "16"))
     gr = float(d.remise_globale_pct or 0)
     LigneDevis.objects.filter(devis_id=d.id).delete()
@@ -181,8 +188,23 @@ def _calculer_lignes(d: Devis, societe_id, lignes_in: list[dict]):
         qte = float(l.get("qte", 0))
         if qte <= 0:
             return refus({"detail": "Quantité invalide."}, status=422)
-        prix = l["prix_unitaire"] if l.get("prix_unitaire") is not None \
-            else (float(art.prix_vente) if art else 0.0)
+        res_tarif = None
+        if art:
+            try:
+                res_tarif = tarifs_lib.resoudre_prix(
+                    art, qte, tiers_id=d.tiers_id, lieu=lieu,
+                    chantier=l.get("chantier") or None, quand=d.date_devis)
+            except tarifs_lib.TarifIntrouvable as e:
+                return refus({"detail": str(e)}, status=422)
+        if l.get("prix_unitaire") is not None:
+            prix = l["prix_unitaire"]
+            if user_id and art:
+                tarifs_lib.tracer_prix_force(user_id, art, d.numero, prix,
+                                             res_tarif)
+        elif res_tarif:
+            prix = res_tarif["prix"]
+        else:
+            prix = float(art.prix_vente) if art else 0.0
         if l.get("taux_tva") is not None:
             taux = l["taux_tva"]
         elif art:
@@ -206,6 +228,18 @@ def _calculer_lignes(d: Devis, societe_id, lignes_in: list[dict]):
     d.total_ttc = round(total_ht + total_tva, 2)
     d.remise_totale = round(remise_totale, 2)
     return None
+
+
+def _conditions_avec_lieu(payload: dict, lieu: str | None) -> str | None:
+    """Trace le lieu de livraison dans les conditions du devis (le prix du
+    lieu s'applique aux lignes sans prix saisi)."""
+    conditions = (payload.get("conditions") or "").strip() or None
+    if not lieu:
+        return conditions
+    mention = f"Livraison : {lieu}"
+    if conditions and mention.lower() in conditions.lower():
+        return conditions[:255]
+    return (f"{mention} · {conditions}" if conditions else mention)[:255]
 
 
 # ── Devis : CRUD & workflow ──────────────────────────────────────────
@@ -277,6 +311,7 @@ class DevisViewSet(MetierModelViewSet):
             with transaction.atomic():
                 jour = date.fromisoformat(payload["date_devis"]) \
                     if payload.get("date_devis") else date.today()
+                lieu = (payload.get("lieu_livraison") or "").strip() or None
                 d = Devis.objects.create(
                     societe_id=sid,
                     numero=services.next_numero("devis", jour.year, societe.code, societe.id),
@@ -284,10 +319,11 @@ class DevisViewSet(MetierModelViewSet):
                     validite=date.fromisoformat(payload["validite"])
                     if payload.get("validite") else None,
                     remise_globale_pct=payload.get("remise_globale_pct", 0),
-                    conditions=(payload.get("conditions") or "").strip() or None,
+                    conditions=_conditions_avec_lieu(payload, lieu),
                     note=(payload.get("note") or "").strip() or None,
                     created_by=request.user.id, created_at=services.maintenant())
-                err = _calculer_lignes(d, sid, payload["lignes"])
+                err = _calculer_lignes(d, sid, payload["lignes"], lieu=lieu,
+                                       user_id=request.user.id)
                 if err is not None:
                     return err
                 d.save()
@@ -330,9 +366,11 @@ class DevisViewSet(MetierModelViewSet):
                 d.validite = date.fromisoformat(payload["validite"]) \
                     if payload.get("validite") else None
                 d.remise_globale_pct = payload.get("remise_globale_pct", 0)
-                d.conditions = (payload.get("conditions") or "").strip() or None
+                lieu = (payload.get("lieu_livraison") or "").strip() or None
+                d.conditions = _conditions_avec_lieu(payload, lieu)
                 d.note = (payload.get("note") or "").strip() or None
-                err = _calculer_lignes(d, d.societe_id, payload["lignes"])
+                err = _calculer_lignes(d, d.societe_id, payload["lignes"],
+                                       lieu=lieu, user_id=request.user.id)
                 if err is not None:
                     return err
                 d.save()
