@@ -56,6 +56,10 @@ dialog::backdrop{background:#18334299}
 .pill.on{background:var(--p);color:#fff;border-color:var(--p)}
 #liste{margin-top:4px}
 .vide{padding:26px;text-align:center;color:var(--mut)}
+#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--navy);color:#fff;padding:12px 18px;border-radius:10px;box-shadow:0 10px 32px #00000055;z-index:99;display:none;max-width:92vw;font-size:14px}
+.enc{display:flex;gap:10px;align-items:center;border:1px solid var(--bdr);border-left:5px solid var(--p);border-radius:11px;padding:10px 12px;margin-top:8px;background:#f7fbfa}
+.enc .e-main{flex:1;min-width:0}
+.enc small{color:var(--mut)}
 @media print{
  header,.toolbar,.noprint,dialog,main{display:none!important}
  body{background:#fff;font-size:12px}
@@ -75,8 +79,11 @@ dialog::backdrop{background:#18334299}
   <div><div class="h-tit">KILIMA 360 · Inventaire physique</div><div class="h-sub" id="h-site">—</div></div>
   <div class="h-fill"></div>
   <div class="h-stats" id="h-stats">—</div>
-  <button class="gho" id="b-menu">Exporter / outils</button>
+  <button class="gho hdr-m" id="b-save" title="Télécharge le fichier de sauvegarde de la journée — à garder sur une clé USB">💾 Enregistrer la journée</button>
+  <button class="gho hdr-m" id="b-retour" title="Revenir à l’écran de démarrage pour changer de site (rien n’est perdu)">⟵ Changer de site</button>
+  <button class="gho hdr-m" id="b-menu">Exporter / outils</button>
 </header>
+<div id="toast"></div>
 
 <div id="printhead">
   <h1>Inventaire physique — <span id="p-site"></span></h1>
@@ -87,7 +94,7 @@ dialog::backdrop{background:#18334299}
   <!-- Écran de démarrage -->
   <section class="card" id="ecran-config">
     <h2 style="margin-top:0">Démarrer l’inventaire</h2>
-    <p class="muted">Cette application fonctionne sans internet. Les comptages sont enregistrés automatiquement sur cet ordinateur ; pensez quand même à « Sauvegarder le fichier » régulièrement depuis le menu Exporter / outils.</p>
+    <p class="muted">Cette application fonctionne sans internet. Les comptages sont enregistrés automatiquement sur cet ordinateur, site par site ; en fin de journée, cliquez sur « 💾 Enregistrer la journée » en haut pour télécharger une copie de secours (clé USB).</p>
     <div class="row">
       <div><label>Site / dépôt</label><select id="c-site">
         <option value="KAKO SARL — Dépôt Likasi" data-cat="1">KAKO SARL — Dépôt Likasi</option>
@@ -102,6 +109,7 @@ dialog::backdrop{background:#18334299}
     <p class="muted" id="c-note"></p>
     <div class="foot-actions"><button class="pri" id="c-go">Commencer le comptage</button><button id="c-reprendre">Reprendre un fichier de sauvegarde…</button></div>
     <div class="err" id="c-err"></div>
+    <div id="c-encours"></div>
   </section>
 
   <!-- Écran principal -->
@@ -185,7 +193,7 @@ dialog::backdrop{background:#18334299}
       <button id="o-print">🖨 Rapport imprimable (avec signatures)</button>
       <button id="o-save">💾 Sauvegarder le fichier de travail (.k360trav.json)</button>
       <button id="o-load">📂 Reprendre un fichier de travail…</button>
-      <button id="o-reset" style="color:#b42318">Nouvel inventaire (efface les comptages de cet ordinateur)</button>
+      <button id="o-reset" style="color:#b42318">Nouvel inventaire (efface les comptages de CE site sur cet ordinateur)</button>
     </div>
     <div class="err" id="o-err"></div>
   </div>
@@ -196,7 +204,11 @@ dialog::backdrop{background:#18334299}
 <script>
 "use strict";
 const CATALOGUE = __CATALOGUE__;
-const CLE = 'k360_inventaire_v1';
+// Un comptage enregistré PAR SITE : on peut revenir à l'écran de démarrage
+// et changer de site sans rien perdre.
+const PREFIXE = 'k360_inv_site:';
+const CLE_ANCIENNE = 'k360_inventaire_v1';
+const CLE_DERNIER = 'k360_dernier_site';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -207,8 +219,25 @@ const maintenant = () => new Date().toISOString();
 let etat = null;  // {site, agent, catalogueCharge, debut, nouveaux:[...], comptages:{REF:[{q,lieu,t}]}, mouvements:{REF:[{s,q,motif,note,t}]}}
 let courant = null; // référence en cours de comptage
 
-function sauver() { try { localStorage.setItem(CLE, JSON.stringify(etat)); } catch (e) { alert('Enregistrement local impossible : ' + e.message + '\nUtilisez « Sauvegarder le fichier » pour ne rien perdre.'); } }
-function charger() { try { const b = localStorage.getItem(CLE); return b ? JSON.parse(b) : null; } catch { return null; } }
+function sauver() { try { localStorage.setItem(PREFIXE + etat.site, JSON.stringify(etat)); localStorage.setItem(CLE_DERNIER, etat.site); } catch (e) { alert('Enregistrement local impossible : ' + e.message + '\nUtilisez « 💾 Enregistrer la journée » pour ne rien perdre.'); } }
+function chargerSite(site) { try { const b = localStorage.getItem(PREFIXE + site); const d = b ? JSON.parse(b) : null; if (d) d.mouvements = d.mouvements || {}; return d; } catch { return null; } }
+function listerEnCours() {
+  const l = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (k && k.startsWith(PREFIXE)) { const d = chargerSite(k.slice(PREFIXE.length)); if (d && d.site) l.push(d); }
+  }
+  return l.sort((a, b) => a.site.localeCompare(b.site, 'fr'));
+}
+// Migration : les anciennes versions gardaient un seul comptage sous CLE_ANCIENNE.
+function migrerAncien() { try {
+  const b = localStorage.getItem(CLE_ANCIENNE); if (!b) return;
+  const d = JSON.parse(b);
+  if (d && d.site && !localStorage.getItem(PREFIXE + d.site)) { localStorage.setItem(PREFIXE + d.site, b); localStorage.setItem(CLE_DERNIER, d.site); }
+  localStorage.removeItem(CLE_ANCIENNE);
+} catch {} }
+let toastT = null;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toastT); toastT = setTimeout(() => t.style.display = 'none', 6000); }
 
 function articles() {
   const base = etat.catalogueCharge ? CATALOGUE : [];
@@ -383,6 +412,7 @@ function imprimer() {
 function sauvegarderTravail() {
   telecharger(`sauvegarde-${slug()}.k360trav.json`, JSON.stringify(etat), 'application/json');
   $('#o-err').innerHTML = '<span class="okmsg">Sauvegarde téléchargée. Gardez-la sur une clé USB.</span>';
+  toast('✔ Journée enregistrée : le fichier de sauvegarde est dans Téléchargements — gardez-le sur une clé USB.');
 }
 function reprendreFichier(apres) {
   const inp = $('#fichier');
@@ -409,22 +439,49 @@ function majCategories() {
 function demarrerUI() {
   $('#ecran-config').style.display = 'none';
   $('#ecran-main').style.display = '';
+  document.querySelectorAll('.hdr-m').forEach(b => b.style.display = '');
   majCategories(); rendre();
+}
+function nbComptes(d) { return Object.keys(d.comptages || {}).filter(r => (d.comptages[r] || []).length).length; }
+function afficherConfig() {
+  if (etat) sauver();
+  etat = null; localStorage.removeItem(CLE_DERNIER);
+  $('#ecran-main').style.display = 'none';
+  $('#ecran-config').style.display = '';
+  document.querySelectorAll('.hdr-m').forEach(b => b.style.display = 'none');
+  $('#h-site').textContent = '—'; $('#h-stats').textContent = '—'; $('#c-err').textContent = '';
+  const enCours = listerEnCours();
+  $('#c-encours').innerHTML = enCours.length ? '<label style="margin-top:16px">Comptages en cours sur cet ordinateur</label>' + enCours.map((d, i) =>
+    `<div class="enc"><div class="e-main"><b>${esc(d.site)}</b><br><small>${esc(d.agent)} · ${nbComptes(d)} article(s) compté(s) · démarré le ${new Date(d.debut).toLocaleDateString('fr-FR')}</small></div><button class="pri" data-continuer="${esc(d.site)}">Continuer</button></div>`).join('') : '';
+  document.querySelectorAll('[data-continuer]').forEach(b => b.onclick = () => {
+    const d = chargerSite(b.dataset.continuer); if (!d) return;
+    etat = d; sauver(); demarrerUI();
+  });
+  $('#c-site').onchange();
 }
 document.addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
   $('#c-site').onchange = () => {
-    $('#c-autre-box').style.display = $('#c-site').value === '__autre__' ? '' : 'none';
+    const brut = $('#c-site').value;
+    $('#c-autre-box').style.display = brut === '__autre__' ? '' : 'none';
     const kako = $('#c-site').selectedOptions[0].dataset.cat === '1';
-    $('#c-note').textContent = kako ? `Le catalogue KAKO (${CATALOGUE.length} articles) sera préchargé : recherchez et comptez. Les articles introuvables se créent sur place.`
-      : 'Aucun catalogue préchargé pour ce site : créez les articles au fil du comptage (référence proposée automatiquement).';
+    const deja = brut !== '__autre__' ? chargerSite(brut) : null;
+    if (deja) {
+      $('#c-note').textContent = `Un comptage est déjà en cours pour ce site (${deja.agent} · ${nbComptes(deja)} article(s) compté(s)) : « Commencer » le reprend, rien n’est perdu.`;
+      if (!$('#c-agent').value.trim()) $('#c-agent').value = deja.agent;
+    } else {
+      $('#c-note').textContent = kako ? `Le catalogue KAKO (${CATALOGUE.length} articles) sera préchargé : recherchez et comptez. Les articles introuvables se créent sur place.`
+        : 'Aucun catalogue préchargé pour ce site : créez les articles au fil du comptage (référence proposée automatiquement).';
+    }
   };
   $('#c-site').onchange();
   $('#c-go').onclick = () => {
     const brut = $('#c-site').value, site = brut === '__autre__' ? $('#c-autre').value.trim() : brut;
     const agent = $('#c-agent').value.trim();
     if (!site || agent.length < 2) { $('#c-err').textContent = 'Choisissez le site et indiquez le nom de l’agent.'; return; }
-    etat = { site, agent, catalogueCharge: brut !== '__autre__' && $('#c-site').selectedOptions[0].dataset.cat === '1', debut: maintenant(), nouveaux: [], comptages: {}, mouvements: {} };
+    const deja = chargerSite(site);
+    if (deja) { etat = deja; etat.agent = agent; }  // reprise du comptage en cours de ce site
+    else etat = { site, agent, catalogueCharge: brut !== '__autre__' && $('#c-site').selectedOptions[0].dataset.cat === '1', debut: maintenant(), nouveaux: [], comptages: {}, mouvements: {} };
     sauver(); demarrerUI();
   };
   $('#c-reprendre').onclick = () => reprendreFichier();
@@ -439,16 +496,21 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#dc-qte').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); validerComptage(); } });
   $('#dc-lieu').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); validerComptage(); } });
   $('#b-menu').onclick = () => { if (!etat) { alert('Commencez d’abord l’inventaire (site + agent).'); return; } $('#do-resume').textContent = `${comptes().length} article(s) compté(s) — ${Object.values(etat.comptages).reduce((s, l) => s + l.length, 0)} ligne(s).`; $('#o-err').textContent = ''; $('#d-outils').showModal(); };
+  $('#b-save').onclick = () => { if (!etat) return; sauver(); sauvegarderTravail(); };
+  $('#b-retour').onclick = afficherConfig;
   $('#o-k360').onclick = exportK360; $('#o-csv').onclick = exportCSV; $('#o-print').onclick = imprimer;
   $('#o-save').onclick = sauvegarderTravail;
   $('#o-load').onclick = () => reprendreFichier(() => $('#d-outils').close());
   $('#o-reset').onclick = () => {
-    if (!confirm('Effacer tous les comptages de cet ordinateur ?\nUne sauvegarde va d’abord être téléchargée.')) return;
+    if (!confirm(`Effacer les comptages du site « ${etat.site} » sur cet ordinateur ?\nUne sauvegarde va d’abord être téléchargée.\n(Les autres sites ne sont pas touchés.)`)) return;
     if (etat && comptes().length) sauvegarderTravail();
-    localStorage.removeItem(CLE); location.reload();
+    localStorage.removeItem(PREFIXE + etat.site); localStorage.removeItem(CLE_DERNIER); location.reload();
   };
-  const repris = charger();
-  if (repris && repris.site) { etat = repris; etat.mouvements = etat.mouvements || {}; demarrerUI(); }
+  migrerAncien();
+  const dernier = localStorage.getItem(CLE_DERNIER);
+  const repris = dernier ? chargerSite(dernier) : null;
+  if (repris && repris.site) { etat = repris; demarrerUI(); }
+  else afficherConfig();
 });
 </script>
 </body>

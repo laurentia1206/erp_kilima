@@ -25,9 +25,15 @@ n'importe quel navigateur et fonctionne **sans internet**.
    stock final que le fichier d'export transmet à Kilima 360, article par
    article, avec le détail des mouvements. Une sortie supérieure au stock
    du jour est refusée.
-4. Tout est enregistré automatiquement sur l'ordinateur ; le menu
-   « Exporter / outils » permet en plus de **sauvegarder le fichier de
-   travail** (clé USB) et de le reprendre sur un autre poste.
+4. En fin de journée, bouton **« 💾 Enregistrer la journée »** (en haut) :
+   télécharge la copie de secours du travail (à garder sur clé USB). Tout
+   est de toute façon enregistré automatiquement sur l'ordinateur, site par
+   site ; le menu « Exporter / outils » permet aussi de reprendre un fichier
+   de travail sur un autre poste.
+5. Bouton **« ⟵ Changer de site »** (en haut) : retour à l'écran de
+   démarrage sans rien perdre — chaque site garde son comptage sur
+   l'ordinateur, et l'écran de démarrage liste les comptages en cours avec
+   un bouton « Continuer ».
 
 ## Retour vers Kilima 360
 
