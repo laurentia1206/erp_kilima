@@ -710,6 +710,7 @@ def _commande_dict(c: Commande) -> dict:
                  "course_numero": course.numero if course else None,
                  "course_statut": course.statut if course else None,
                  "reception": intersociete_lib.reception_po_resume(c),
+                 "frais_dispo": intersociete_lib.frais_reception_disponibles(c),
                  "etapes": intersociete_lib.etapes_po(c)}
     dep_rec = None
     if c.depot_reception_id:

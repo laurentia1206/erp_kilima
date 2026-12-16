@@ -98,8 +98,52 @@ def creer_facture_miroir(fac_vente: Facture, user_id) -> Facture | None:
     fac_achat.total_ht = round(total_ht, 2)
     fac_achat.total_tva = round(total_tva, 2)
     fac_achat.total_ttc = round(total_ht + total_tva, 2)
+
+    # ── Facture de transport du groupe : solder la provision 408 ─────────
+    # Si l'acheteur a provisionné le transport à la réception (D 611/C 408),
+    # le miroir impute le 408 au lieu d'une nouvelle charge ; l'écart entre
+    # provision et facture reste en 611. Sans provision : charge 611 (pas le
+    # compte d'achat générique).
+    from apps.transport.models import Course
+    from apps.groupe.models import FraisReceptionInter
+    courses_fac = list(Course.objects.filter(facture_id=fac_vente.id))
+    provisions = []
+    if courses_fac:
+        provisions = list(FraisReceptionInter.objects.filter(
+            societe_id=cible_id, source="transport", statut_fnp="ouvert",
+            course_id__in=[c.id for c in courses_fac]))
+        c611 = comptabilite._compte_cree("transport_achats", cible_id,
+                                         "Transports sur achats")
+        c408 = comptabilite._compte_cree("fournisseur_fnp", cible_id,
+                                         "Fournisseurs, factures non parvenues") \
+            if provisions else None
+        for lm in lm_list:
+            lm.compte_contrepartie = c408 if provisions else c611
+            lm.save(update_fields=["compte_contrepartie"])
+
     ecr = comptabilite.comptabiliser_facture(fac_achat, lm_list, user_id,
                                              statut=statut_piece)
+
+    if provisions:
+        prov_total = round(sum(float(f.montant_usd) for f in provisions), 2)
+        ecart = round(float(fac_achat.total_ht) - prov_total, 2)
+        if abs(ecart) > 0.004:
+            # facture > provision : complément de charge ; sinon reprise
+            lignes_aj = [
+                {"sens": "D" if ecart > 0 else "C", "compte": c611,
+                 "montant_usd": abs(ecart),
+                 "libelle": f"Écart transport facturé vs provisionné {numero}"},
+                {"sens": "C" if ecart > 0 else "D", "compte": c408,
+                 "montant_usd": abs(ecart),
+                 "libelle": f"Solde FNP transport {numero}"}]
+            comptabilite.post_ecriture(
+                cible_id, "OD", "Opérations diverses", "od", jour,
+                f"Ajustement transport à recevoir — {numero}",
+                lignes_aj, "ajust_fnp_transport", "facture", fac_achat.id,
+                numero, user_id, statut="en_attente")
+        for f in provisions:
+            f.statut_fnp = "solde"
+            f.save(update_fields=["statut_fnp"])
     fac_achat.ecriture_id = ecr.id
     fac_achat.save()
     for compte_stock, val in stock_par_compte.items():
@@ -326,6 +370,40 @@ def etapes_po(cmd: Commande) -> dict:
                       for e in etapes if not e["fait"]), None)
     return {"etapes": etapes, "prochaine": None if annulee else prochaine,
             "annulee": annulee, "terminee": prochaine is None and not annulee}
+
+
+def frais_reception_disponibles(cmd: Commande) -> dict:
+    """Frais accessoires proposables à la réception : le transport du groupe
+    au prix convenu de la course, et les dépenses exécutées du circuit
+    réquisition→ordre non encore incorporées à une réception."""
+    from apps.approbations.models import OrdreDepense
+    from apps.groupe.models import FraisReceptionInter
+    out = {"transport": None, "depenses": []}
+    course = course_active(cmd.id)
+    if course and cmd.transporteur_societe_id \
+            and float(course.prix_unitaire or 0) > 0:
+        forfait = course.tarif_mode in ("voyage", "course", "forfait")
+        deja = FraisReceptionInter.objects.filter(
+            course_id=course.id, source="transport").exists()
+        out["transport"] = {
+            "course_numero": course.numero, "tarif_mode": course.tarif_mode,
+            "prix_unitaire": float(course.prix_unitaire),
+            "unite": course.unite or "tonnes",
+            "deja_provisionne": bool(deja and forfait)}
+    lies = {str(x) for x in FraisReceptionInter.objects.filter(
+        source="depense").values_list("ordre_id", flat=True)}
+    qs = OrdreDepense.objects.filter(societe_id=cmd.societe_id,
+                                     statut__in=("paye", "execute")) \
+        .order_by("-created_at")[:80]
+    for od in qs:
+        if str(od.id) in lies or float(od.montant_paye_usd or 0) <= 0:
+            continue
+        out["depenses"].append({"id": str(od.id), "numero": od.numero,
+                                "motif": (od.motif or "")[:80],
+                                "montant_usd": float(od.montant_paye_usd)})
+        if len(out["depenses"]) >= 30:
+            break
+    return out
 
 
 def reception_po_resume(cmd: Commande) -> dict:

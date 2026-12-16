@@ -11,7 +11,7 @@ from rest_framework.decorators import action
 from core.viewsets import MetierModelViewSet, MetierViewSet
 from apps.commercial.models import Commande
 from apps.groupe.serializers import CommandeSerializer
-from apps.groupe.models import ReceptionInter
+from apps.groupe.models import FraisReceptionInter, ReceptionInter
 from apps.groupe.serializers import ReceptionInterSerializer
 from apps.commercial.models import Facture
 from apps.groupe.serializers import FactureSerializer
@@ -91,6 +91,9 @@ class CommandeViewSet(MetierModelViewSet):
 
             stock_par_compte: dict[str, float] = {}
             valeur_manquants = 0.0
+            entrees: list = []        # (article, qte reçue, valeur marchandise)
+            qte_constatee = 0.0       # bon + mauvais + manquant (base transport)
+            qte_en_stock = 0.0        # bon + mauvais (part incorporable)
             for pl in lignes_in:
                 lc = lignes_cmd.get(str(pl.get("ligne_commande_id")))
                 if not lc:
@@ -119,19 +122,31 @@ class CommandeViewSet(MetierModelViewSet):
                 lc.save(update_fields=["qte_recue"])
                 pu = float(lc.prix_unitaire)
                 valeur_manquants += round(qte_manquante * pu, 2)
+                qte_constatee += constate
+                qte_en_stock += recu
                 # stock chez l'acheteur : uniquement ce qui est physiquement là
                 if recu > 0 and lc.article_id:
                     art = Article.objects.filter(id=lc.article_id).first()
                     if art and art.gere_stock:
-                        val = round(recu * pu, 2)
-                        from apps.stocks import services as stock_lib
-                        depot_rec = stock_lib.depot_ou_central(
-                            cmd.societe_id,
-                            payload.get("depot_id") or cmd.depot_reception_id)
-                        stock_lib.entree(art, depot_rec,
-                                         recu, val, "achat", numero, jour=jour)
-                        stock_par_compte[art.compte_stock] = round(
-                            stock_par_compte.get(art.compte_stock, 0.0) + val, 2)
+                        entrees.append((art, recu, round(recu * pu, 2)))
+
+            # ── Frais accessoires d'achat (OHADA : coût d'acquisition) ────
+            reponse_frais = _appliquer_frais_reception(
+                request, cmd, rec, payload, entrees, qte_constatee,
+                qte_en_stock, numero, jour)
+            if reponse_frais is not None:
+                return reponse_frais
+
+            if entrees:
+                from apps.stocks import services as stock_lib
+                depot_rec = stock_lib.depot_ou_central(
+                    cmd.societe_id,
+                    payload.get("depot_id") or cmd.depot_reception_id)
+                for art, recu, val in entrees:
+                    stock_lib.entree(art, depot_rec, recu, val, "achat",
+                                     numero, jour=jour)
+                    stock_par_compte[art.compte_stock] = round(
+                        stock_par_compte.get(art.compte_stock, 0.0) + val, 2)
             if stock_par_compte:
                 # entrée en stock EN ATTENTE — le comptable valide avec les pièces (NB3)
                 comptabilite.comptabiliser_stock_entree(
@@ -187,6 +202,116 @@ class CommandeViewSet(MetierModelViewSet):
                          "manquants_imputes_transporteur": manquants_factures}, status=201)
 
 
+def _appliquer_frais_reception(request, cmd, rec, payload, entrees,
+                               qte_constatee, qte_en_stock, numero, jour):
+    """Frais accessoires d'achat de la réception : transport du groupe au
+    prix convenu (charge 611 / provision 408, soldée par la facture miroir)
+    et dépenses du circuit réquisition→ordre exécuté. La part des quantités
+    reçues est incorporée au coût d'entrée (répartition par valeur) ; le
+    transport des manquants reste en charge. Retourne une réponse d'erreur,
+    ou None si tout est appliqué (la liste `entrees` est modifiée en place)."""
+    frais_in = payload.get("frais") or {}
+    a_creer = []            # (source, libelle, montant, part_stock, course, ordre)
+    transport_total = 0.0
+
+    if frais_in.get("transport"):
+        if not cmd.transporteur_societe_id:
+            return refus({"detail": "Pas de transporteur du groupe sur cette "
+                                    "commande : rien à provisionner."}, status=409)
+        course = intersociete_lib.course_active(cmd.id)
+        if not course or float(course.prix_unitaire or 0) <= 0:
+            return refus({"detail": "Aucune course avec un prix convenu : le "
+                                    "transport ne peut pas être provisionné."},
+                         status=409)
+        forfait = course.tarif_mode in ("voyage", "course", "forfait")
+        if forfait:
+            if FraisReceptionInter.objects.filter(course_id=course.id,
+                                                  source="transport").exists():
+                return refus({"detail": f"Le forfait de la course {course.numero} "
+                                        f"est déjà provisionné par une réception "
+                                        f"précédente."}, status=409)
+            transport_total = round(float(course.prix_unitaire), 2)
+        else:
+            transport_total = round(qte_constatee * float(course.prix_unitaire), 2)
+        if transport_total <= 0:
+            return refus({"detail": "Montant de transport nul."}, status=409)
+        part_stock = round(transport_total * (qte_en_stock / qte_constatee), 2) \
+            if qte_constatee > 0 else 0.0
+        a_creer.append(("transport",
+                        f"Transport course {course.numero} — prix convenu",
+                        transport_total, part_stock, course, None))
+
+    for oid in frais_in.get("ordres") or []:
+        from apps.approbations.models import OrdreDepense
+        od = OrdreDepense.objects.filter(id=oid, societe_id=cmd.societe_id).first()
+        if not od or od.statut not in ("paye", "execute"):
+            return refus({"detail": "Seule une dépense exécutée (ordre payé) du "
+                                    "circuit de décaissement se rattache à une "
+                                    "réception."}, status=409)
+        if FraisReceptionInter.objects.filter(ordre_id=od.id,
+                                              source="depense").exists():
+            return refus({"detail": f"L'ordre {od.numero} est déjà incorporé au "
+                                    f"coût d'une autre réception."}, status=409)
+        m = round(float(od.montant_paye_usd or 0), 2)
+        if m <= 0:
+            return refus({"detail": f"L'ordre {od.numero} n'a aucun montant payé."},
+                         status=409)
+        if not entrees:
+            return refus({"detail": "Rien n'entre en stock dans cette réception : "
+                                    "une dépense ne peut pas y être incorporée."},
+                         status=409)
+        a_creer.append(("depense", f"{od.numero} — {(od.motif or 'dépense')[:120]}",
+                        m, m, None, od))
+
+    if not a_creer:
+        return None
+
+    # Répartition de la part incorporable sur les lignes reçues (par valeur)
+    total_stock = round(sum(x[3] for x in a_creer), 2)
+    if total_stock > 0 and entrees:
+        tv = sum(val for _, _, val in entrees) or 1.0
+        cumul = 0.0
+        for i, (art, recu, val) in enumerate(entrees):
+            part = round(total_stock * val / tv, 2) if i < len(entrees) - 1 \
+                else round(total_stock - cumul, 2)
+            cumul = round(cumul + part, 2)
+            entrees[i] = (art, recu, round(val + part, 2))
+
+    # Provision transport : D 611 / C 408 (facture du transporteur à venir)
+    ecr_id = None
+    if transport_total > 0:
+        from core.models import Societe
+        transporteur = Societe.objects.filter(id=cmd.transporteur_societe_id).first()
+        tiers_transp = intersociete_lib.tiers_reciproque(
+            cmd.societe_id, transporteur, "fournisseur")
+        c611 = comptabilite._compte_cree("transport_achats", cmd.societe_id,
+                                         "Transports sur achats")
+        c408 = comptabilite._compte_cree("fournisseur_fnp", cmd.societe_id,
+                                         "Fournisseurs, factures non parvenues")
+        ecr = comptabilite.post_ecriture(
+            cmd.societe_id, "OD", "Opérations diverses", "od", jour,
+            f"Transport à recevoir — réception {numero}",
+            [{"sens": "D", "compte": c611, "montant_usd": transport_total,
+              "libelle": f"Transport sur achats {numero}"},
+             {"sens": "C", "compte": c408, "montant_usd": transport_total,
+              "tiers_id": tiers_transp.id,
+              "libelle": f"{transporteur.nom}, facture non parvenue — {numero}"}],
+            "frais_transport_fnp", "reception_inter", rec.id, numero,
+            request.user.id, statut="en_attente")
+        ecr_id = ecr.id
+
+    for source, libelle, montant, part_stock, course, od in a_creer:
+        FraisReceptionInter.objects.create(
+            reception_id=rec.id, societe_id=cmd.societe_id, source=source,
+            libelle=libelle, montant_usd=montant, montant_stock_usd=part_stock,
+            course_id=course.id if course else None,
+            ordre_id=od.id if od else None,
+            statut_fnp="ouvert" if source == "transport" else None,
+            ecriture_id=ecr_id if source == "transport" else None,
+            created_by=request.user.id, created_at=services.maintenant())
+    return None
+
+
 def _annuler_reception(request, reception_id):
     """Annulation du constat (avant confirmation) : contre-passe tout."""
     rec = ReceptionInter.objects.filter(id=reception_id).first()
@@ -218,12 +343,14 @@ def _annuler_reception(request, reception_id):
             if recu > 0 and lc.article_id:
                 art = Article.objects.filter(id=lc.article_id).first()
                 if art and art.gere_stock:
-                    val = round(recu * pu, 2)
                     from apps.stocks import services as stock_lib
                     from apps.stocks.models import MouvementStock as _Mvt
                     mvt_orig = _Mvt.objects.filter(
                         reference=rec.numero, article_id=art.id,
                         sens="entree").first()
+                    # valeur d'origine = marchandise + frais incorporés
+                    val = round(float(mvt_orig.valeur), 2) if mvt_orig \
+                        else round(recu * pu, 2)
                     depot_rec = stock_lib.depot_ou_central(
                         rec.societe_id,
                         mvt_orig.depot_id if mvt_orig else cmd.depot_reception_id)
@@ -266,6 +393,32 @@ def _annuler_reception(request, reception_id):
                   "montant_usd": m, "libelle": f"Annulation manquants {rec.numero}"}],
                 "manquants_transport", "reception_inter", rec.id, f"ANN-{rec.numero}",
                 request.user.id, statut="en_attente")
+        # ── Frais accessoires : extourne 408 et libération des ordres ──
+        frais = list(FraisReceptionInter.objects.filter(reception_id=rec.id))
+        prov = round(sum(float(f.montant_usd) for f in frais
+                         if f.source == "transport" and f.statut_fnp == "ouvert"), 2)
+        if prov > 0.004 and cmd.transporteur_societe_id:
+            transporteur = Societe.objects.filter(
+                id=cmd.transporteur_societe_id).first()
+            tiers_transp = tiers_reciproque(rec.societe_id, transporteur,
+                                            "fournisseur")
+            c611 = comptabilite._compte_cree("transport_achats", rec.societe_id,
+                                             "Transports sur achats")
+            c408 = comptabilite._compte_cree("fournisseur_fnp", rec.societe_id,
+                                             "Fournisseurs, factures non parvenues")
+            comptabilite.post_ecriture(
+                rec.societe_id, "OD", "Opérations diverses", "od", jour,
+                f"Annulation transport à recevoir — {rec.numero}",
+                [{"sens": "D", "compte": c408, "montant_usd": prov,
+                  "tiers_id": tiers_transp.id,
+                  "libelle": f"Annulation FNP {rec.numero}"},
+                 {"sens": "C", "compte": c611, "montant_usd": prov,
+                  "libelle": f"Annulation transport sur achats {rec.numero}"}],
+                "frais_transport_fnp", "reception_inter", rec.id,
+                f"ANN-{rec.numero}", request.user.id, statut="en_attente")
+        for f in frais:
+            f.delete()
+
         rec.statut = "annulee"
         rec.save(update_fields=["statut"])
         services.enregistrer_audit(request.user.id, "ANNULATION", "reception_inter",
@@ -302,6 +455,12 @@ def _detail_reception(request, reception_id):
                      "fournisseur": fourn.nom if fourn else None,
                      "transporteur": transporteur.nom if transporteur else None,
                      "lignes": lignes,
+                     "frais": [{"libelle": f.libelle, "source": f.source,
+                                "montant_usd": float(f.montant_usd),
+                                "montant_stock_usd": float(f.montant_stock_usd),
+                                "statut_fnp": f.statut_fnp}
+                               for f in FraisReceptionInter.objects
+                               .filter(reception_id=rec.id)],
                      "valeur_manquants_usd": round(sum(l["valeur_manquants"]
                                                        for l in lignes), 2)})
 

@@ -676,6 +676,10 @@
   "UtilisateurSociete": {
    "app": "core",
    "table": "utilisateur_societe"
+  },
+  "FraisReceptionInter": {
+   "app": "groupe",
+   "table": "frais_reception_inter"
   }
  }
 }

@@ -24,6 +24,7 @@ DEFAUT = {
     "fournisseur_fnp": "408", "ecart_manquant": "658", "ecart_excedent": "758",
     "compte_banque": "521", "compte_mobile_money": "522",
     "compte_vente_transport": "706", "compte_sous_traitance": "612",
+    "transport_achats": "611",
     "compte_vente_location": "7073", "compte_vente_hebergement": "7062",
     "manquants_charge": "658", "manquants_produit": "758",
     # Espèces des tickets POS : compte de transit (585 virements de fonds).

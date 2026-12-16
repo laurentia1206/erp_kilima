@@ -241,5 +241,5 @@ from apps.hotel.models import (Chambre, Sejour, LigneSejour, FicheTechnique, Lig
 from apps.transport.models import (Course, Camion, Chauffeur, ContratTransport, TarifContrat, CourseRequisition, PleinCarburant)  # noqa: F401,E402
 from apps.maintenance.models import (InterventionCamion, DocumentFlotte, PlanEntretien, BonConsommationStock, InterventionRequisition)  # noqa: F401,E402
 from apps.engins.models import (Engin, PrestationEngin, ArretPrestationEngin, ReconciliationEngins, HarmonisationEngin)  # noqa: F401,E402
-from apps.groupe.models import (ReceptionInter, LigneReceptionInter)  # noqa: F401,E402
+from apps.groupe.models import (ReceptionInter, LigneReceptionInter, FraisReceptionInter)  # noqa: F401,E402
 from apps.rh.models import (RHEquipe, RHHoraire, RHAgent, RHContrat, RHEvenement, RHDocument, RHPointage, RHDemande, RHPolitique, RHDette, RHSimulation, RHDecompte, RHPaieMois, RHBulletin, RHRetenue, RHPaiement)  # noqa: F401,E402
