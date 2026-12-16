@@ -425,6 +425,15 @@ class JournalViewSet(MetierModelViewSet):
 
 
 # ── Lettrage des comptes de tiers ────────────────────────────────────
+def _statut_etats(request) -> str | None:
+    """Les états comptables (grand livre, balance, bilan…) ne reprennent par
+    défaut QUE les écritures validées : une pièce en attente de validation ne
+    doit pas apparaître dans les livres (demande de Laurent). ?statut=tous les
+    montre toutes, ?statut=en_attente seulement celles en revue."""
+    s = (request.query_params.get("statut") or "valide").strip()
+    return None if s == "tous" else s
+
+
 def _num_to_alpha(n: int) -> str:
     """1→A, 26→Z, 27→AA … pour numéroter les lettrages."""
     s = ""
@@ -451,6 +460,10 @@ def _lettrer(request):
                         status=400)
     if any(l.lettrage_code for l in lignes):
         return refus({"detail": "Une ligne sélectionnée est déjà lettrée."}, status=409)
+    if any(l.ecriture.statut != "valide" for l in lignes):
+        return refus({"detail": "Une ligne appartient à une pièce non validée : "
+                                "faites-la d'abord valider (Pièces à comptabiliser)."},
+                     status=409)
     total_d = round(sum(float(l.montant_usd) for l in lignes if l.sens == "D"), 2)
     total_c = round(sum(float(l.montant_usd) for l in lignes if l.sens == "C"), 2)
     if total_d != total_c:
@@ -471,7 +484,9 @@ def _lettrer(request):
 
 # ── Rapprochement bancaire ───────────────────────────────────────────
 def _solde_compte(societe_id, compte: str, rapproche: bool | None = None) -> float:
-    q = LigneEcriture.objects.filter(societe_id=societe_id, compte_numero=compte)
+    # Seules les écritures validées constituent le solde comptable rapprochable.
+    q = LigneEcriture.objects.filter(societe_id=societe_id, compte_numero=compte,
+                                     ecriture__statut="valide")
     if rapproche is True:
         q = q.filter(rapprochement_id__isnull=False)
     elif rapproche is False:
@@ -503,6 +518,9 @@ def _creer_rapprochement(request):
             return refus({"detail": "Ligne invalide pour ce compte."}, status=400)
         if l.rapprochement_id is not None:
             return refus({"detail": "Une ligne est déjà rapprochée."}, status=409)
+        if l.ecriture.statut != "valide":
+            return refus({"detail": "Une ligne appartient à une pièce non validée : "
+                                    "elle ne peut pas être pointée."}, status=409)
 
     solde_releve = float(payload.get("solde_releve") or 0)
     solde_comptable = _solde_compte(sid, compte)
@@ -650,7 +668,7 @@ class EtatComptableViewSet(MetierViewSet):
         sid = _societe_param(request)
         _acces_compta(request, sid)
         compte = request.query_params.get("compte")
-        statut = request.query_params.get("statut")
+        statut = _statut_etats(request)
         tiers_id = request.query_params.get("tiers_id")
         journaux = dict(Journal.objects.filter(societe_id=sid).values_list("id", "code"))
         tiers_noms = dict(Tiers.objects.values_list("id", "nom"))
@@ -711,7 +729,8 @@ class EtatComptableViewSet(MetierViewSet):
         tiers_noms = dict(Tiers.objects.values_list("id", "nom"))
         compte_obj = Compte.objects.filter(societe_id=sid, numero=compte).first()
 
-        q = (LigneEcriture.objects.filter(societe_id=sid, compte_numero=compte)
+        q = (LigneEcriture.objects.filter(societe_id=sid, compte_numero=compte,
+                                          ecriture__statut="valide")
              .select_related("ecriture")
              .order_by("ecriture__date_ecriture", "ecriture__numero"))
         if tiers_id:
@@ -761,21 +780,21 @@ class EtatComptableViewSet(MetierViewSet):
     def compte_resultat(self, request):
         sid = _societe_param(request)
         _acces_compta(request, sid)
-        return Response(etats_financiers.compte_resultat(sid, request.query_params.get("statut")))
+        return Response(etats_financiers.compte_resultat(sid, _statut_etats(request)))
 
 
     @action(detail=False, methods=['get'])
     def bilan(self, request):
         sid = _societe_param(request)
         _acces_compta(request, sid)
-        return Response(etats_financiers.bilan(sid, request.query_params.get("statut")))
+        return Response(etats_financiers.bilan(sid, _statut_etats(request)))
 
 
     @action(detail=False, methods=['get'])
     def tft(self, request):
         sid = _societe_param(request)
         _acces_compta(request, sid)
-        return Response(etats_financiers.tft(sid, request.query_params.get("statut")))
+        return Response(etats_financiers.tft(sid, _statut_etats(request)))
 
 
     @action(detail=False, methods=['get'])

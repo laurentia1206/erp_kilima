@@ -215,7 +215,11 @@ class EtatComptableViewSet(MetierViewSet):
         roles = assert_acces_societe(request.user, sid)
         assert_role(roles, {"COMPTABLE", "DFI"})
         annee = int(request.query_params.get("annee") or _date.today().year)
-        statut = request.query_params.get("statut")
+        # Par défaut, seules les écritures validées entrent à la balance ;
+        # ?statut=tous ajoute les pièces encore en attente de validation.
+        statut = (request.query_params.get("statut") or "valide").strip()
+        if statut == "tous":
+            statut = None
         classe = request.query_params.get("classe")
 
         q = LigneEcriture.objects.filter(societe_id=sid).values_list(

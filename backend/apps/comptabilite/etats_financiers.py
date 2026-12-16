@@ -222,8 +222,9 @@ def tft(societe_id, statut: str | None = None, annee: int | None = None) -> dict
 
 
 def cockpit(societe_id) -> dict:
-    """Indicateurs financiers de synthèse pour le DAF."""
-    soldes = _soldes(societe_id)
+    """Indicateurs financiers de synthèse pour le DAF — écritures validées
+    seulement ; les pièces en attente sont comptées à part."""
+    soldes = _soldes(societe_id, "valide")
     caisse = round(sum(v for c, v in soldes.items() if c.startswith("57")), 2)
     banque = round(sum(v for c, v in soldes.items() if c.startswith("52")), 2)
     creances = round(sum(v for c, v in soldes.items() if c.startswith("41") and v > 0), 2)

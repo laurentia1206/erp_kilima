@@ -39,17 +39,23 @@ class AccountingScreensTests(TestCase):
         self.assertEqual(len(ledger), 1)
         self.assertEqual(ledger[0]['solde'], -12.34)
 
-    def test_previous_year_is_separate_and_pending_filter_is_honored(self):
+    def test_pending_entries_stay_out_of_books_until_validated(self):
+        """Une pièce en attente de validation n'apparaît ni à la balance ni au
+        grand livre par défaut ; ?statut=tous la montre explicitement."""
         self.assertEqual(self.client.post(self.path, self.body(2025), format='json').status_code, 201)
         self.assertEqual(self.client.post(self.path, self.body(), format='json').status_code, 201)
         Ecriture.objects.filter(date_ecriture__year=2026).update(statut='en_attente')
         url = f'/api/comptabilite/balance?societe_id={self.soc.id}&annee=2026&classe=401'
         b = self.client.get(url).json()
+        self.assertEqual(b['lignes'][0]['credit'], 0)
         self.assertEqual(b['lignes'][0]['solde_n1'], -12.34)
-        self.assertEqual(b['lignes'][0]['credit'], 12.34)
-        validated = self.client.get(url + '&statut=valide').json()
-        self.assertEqual(validated['lignes'][0]['credit'], 0)
-        self.assertEqual(validated['lignes'][0]['solde_n1'], -12.34)
+        everything = self.client.get(url + '&statut=tous').json()
+        self.assertEqual(everything['lignes'][0]['credit'], 12.34)
+        ledger = self.client.get(f'/api/comptabilite/grand-livre?societe_id={self.soc.id}&compte=401').json()
+        self.assertEqual(len(ledger), 1)   # seule l'écriture validée de 2025
+        self.assertTrue(all(m['statut'] == 'valide' for m in ledger[0]['mouvements']))
+        pending = self.client.get(f'/api/comptabilite/grand-livre?societe_id={self.soc.id}&compte=401&statut=tous').json()
+        self.assertEqual(len(pending[0]['mouvements']), 2)
 
     def test_foreign_inactive_or_invalid_party_is_rejected_without_writes(self):
         self.local.actif = False

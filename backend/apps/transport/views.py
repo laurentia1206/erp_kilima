@@ -258,9 +258,12 @@ class ContratViewSet(MetierModelViewSet):
 
 # ═══ Fiches de course ════════════════════════════════════════════════
 def _recette(c: Course) -> float:
+    """Recette de la course : forfait au voyage, ou prix × quantité dans
+    l'UNITÉ de la course (sacs, tonnes, m³…) — le ciment se tarife au sac."""
+    if c.tarif_mode in ("voyage", "course", "forfait"):
+        return round(float(c.prix_unitaire), 2)
     base = float(c.tonnage_livre if c.tonnage_livre is not None else c.tonnage_prevu)
-    return round(base * float(c.prix_unitaire), 2) if c.tarif_mode == "tonne" \
-        else round(float(c.prix_unitaire), 2)
+    return round(base * float(c.prix_unitaire), 2)
 
 
 def _reqs_course(c: Course) -> list[Requisition]:
@@ -545,20 +548,9 @@ class CourseViewSet(MetierModelViewSet):
                 return refus({"detail": "L'avance carburant liée n'est pas encore "
                                         "décaissée — pas de départ sans carburant mis "
                                         "(PROC-KL-02)."}, status=409)
-        # Course d'un PO du groupe : pas de départ tant que le vendeur n'a pas
-        # déclaré le chargement (l'étape « Chargement » précède le départ)
-        if c.commande_origine_id:
-            cmd_po = Commande.objects.filter(id=c.commande_origine_id).first()
-            if cmd_po:
-                r = intersociete_lib.reception_po_resume(cmd_po)
-                if r["totaux"]["livre"] <= 0:
-                    fourn = Tiers.objects.filter(id=cmd_po.tiers_id).first()
-                    vendeur = Societe.objects.filter(id=fourn.societe_liee_id).first() \
-                        if fourn and fourn.societe_liee_id else None
-                    return refus({"detail": f"Départ bloqué : le vendeur "
-                                            f"({vendeur.nom if vendeur else '?'}) n'a pas "
-                                            f"encore déclaré le chargement de la "
-                                            f"marchandise."}, status=409)
+        # Le camion part D'ABORD (à vide, vers le producteur) ; le chargement
+        # est déclaré par le vendeur à son arrivée chez lui. C'est l'ARRIVÉE à
+        # destination qui exige un chargement déclaré (voir `arrivee`).
         c.statut = "en_cours"
         c.heure_depart = services.maintenant()
         km = (request.data or {}).get("km_depart")
@@ -582,6 +574,20 @@ class CourseViewSet(MetierModelViewSet):
             return refus({"detail": "Course introuvable."}, status=404)
         if c.statut != "en_cours":
             return refus({"detail": "La course n'est pas en route."}, status=409)
+        # Course d'un PO du groupe : on ne décharge pas ce qui n'a pas été
+        # chargé — l'arrivée à destination attend la déclaration du vendeur.
+        if c.commande_origine_id:
+            cmd_po = Commande.objects.filter(id=c.commande_origine_id).first()
+            if cmd_po:
+                r = intersociete_lib.reception_po_resume(cmd_po)
+                if r["totaux"]["livre"] <= 0:
+                    fourn = Tiers.objects.filter(id=cmd_po.tiers_id).first()
+                    vendeur = Societe.objects.filter(id=fourn.societe_liee_id).first() \
+                        if fourn and fourn.societe_liee_id else None
+                    return refus({"detail": f"Arrivée impossible : le vendeur "
+                                            f"({vendeur.nom if vendeur else '?'}) n'a pas "
+                                            f"encore déclaré le chargement de la "
+                                            f"marchandise."}, status=409)
         c.statut = "arrivee"
         c.save(update_fields=["statut"])
         services.enregistrer_audit(request.user.id, "ARRIVEE", "course", c.id, None,
@@ -1142,9 +1148,24 @@ class TransportViewSet(MetierViewSet):
                 ht = _recette(c)
                 tva = round(ht * tva_taux / 100, 2)
                 cam = Camion.objects.filter(id=c.camion_id).first()
+                unite = c.unite or "tonnes"
+                # Les documents d'une course reprennent partout le trajet, les
+                # quantités livrée/reçue, la référence du producteur et le
+                # numéro de la course (demande de Laurent).
+                cmd = Commande.objects.filter(id=c.commande_origine_id).first() \
+                    if c.commande_origine_id else None
+                recu = None
+                if cmd:
+                    rr = intersociete_lib.reception_po_resume(cmd)
+                    recu = round(rr["totaux"]["bon"] + rr["totaux"]["mauvais"], 3)
+                details = [f"course {c.numero}", f"camion {cam.immatriculation}",
+                           f"{float(c.tonnage_livre or 0):g} {unite} livrés"]
+                if recu is not None:
+                    details.append(f"{recu:g} {unite} reçus")
+                if cmd and cmd.reference_fournisseur:
+                    details.append(f"réf. producteur {cmd.reference_fournisseur}")
                 des = (f"Transport {c.marchandise} — {c.origine} → {c.destination} "
-                       f"({c.numero}, camion {cam.immatriculation}, "
-                       f"{float(c.tonnage_livre or 0):g} t)")
+                       f"({', '.join(details)})")
                 LigneFacture.objects.create(facture_id=fac.id, designation=des, qte=1,
                                             prix_unitaire=ht, taux_tva=tva_taux,
                                             montant_ht=ht, montant_tva=tva)
@@ -1154,6 +1175,7 @@ class TransportViewSet(MetierViewSet):
                 c.statut = "facturee"
                 c.facture_id = fac.id
                 c.save(update_fields=["statut", "facture_id"])
+            fac.reference = ", ".join(c.numero for c in courses_l)[:64] or None
             fac.total_ht = round(total_ht, 2)
             fac.total_tva = round(total_tva, 2)
             fac.total_ttc = round(total_ht + total_tva, 2)

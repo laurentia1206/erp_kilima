@@ -286,18 +286,21 @@ def etapes_po(cmd: Commande) -> dict:
             {"cle": "validation_fiche", "libelle": "Validation de la fiche de course",
              "acteur": n_tra, "fait": bool(course and st_course in apres)},
         ]
+    # Chronologie réelle : le camion part D'ABORD (à vide) rejoindre le
+    # producteur, qui le charge ensuite — puis il roule vers la destination.
+    if n_tra:
+        etapes.append(
+            {"cle": "depart", "libelle": "Départ du camion (vers le chargement)",
+             "acteur": n_tra, "fait": bool(course and course.heure_depart)})
     etapes.append(
         {"cle": "chargement", "libelle": "Chargement de la marchandise",
          "acteur": n_ven, "fait": charge_complet})
     if n_tra:
-        etapes += [
-            {"cle": "depart", "libelle": "Départ du camion", "acteur": n_tra,
-             "fait": bool(course and course.heure_depart)},
+        etapes.append(
             {"cle": "arrivee", "libelle": "Arrivée à destination (déchargement)",
              "acteur": n_tra,
              "fait": bool(course and st_course in
-                          ("arrivee", "receptionnee", "livree", "facturee"))},
-        ]
+                          ("arrivee", "receptionnee", "livree", "facturee"))})
     etapes.append(
         {"cle": "reception", "libelle": "Réception physique (bon / mauvais / manquant)",
          "acteur": n_ach, "fait": bool(r["complete"])})

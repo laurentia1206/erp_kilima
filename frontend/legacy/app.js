@@ -351,11 +351,18 @@ async function go(view, groupePrefere) {
     target.querySelector("#retry-view").onclick = () => go(view);
   }
 }
+// Compteurs d'attente publies au shell React : pastilles sur les items de
+// menu, les groupes de modules et les tuiles de l'accueil (demande de Laurent).
+function publierBadges(part) {
+  window.__k360Badges = Object.assign({}, window.__k360Badges, part);
+  window.dispatchEvent(new CustomEvent("kilima:badges", { detail: Object.assign({}, window.__k360Badges) }));
+}
 async function refreshBadge() {
   try {
     const a = await api("/approbations");
     const b = document.querySelector('[data-badge="appro"]');
     if (b) { b.textContent = a.total; b.classList.toggle("hidden", a.total === 0); }
+    publierBadges({ appro: a.total || 0 });
   } catch {}
 }
 
@@ -368,6 +375,7 @@ async function refreshFluxBadges() {
       const el2 = document.querySelector(`[data-badge="${cle}"]`);
       if (el2) { el2.textContent = n; el2.classList.toggle("hidden", !n); }
     }
+    publierBadges({ devispo: b.devis_po || 0, recv: b.receptions || 0, crs: b.courses || 0 });
   } catch {}
 }
 
@@ -1051,6 +1059,7 @@ async function refreshComptaBadge() {
     const list = await api(`/comptabilite/ecritures?societe_id=${currentSocieteId}`);
     const b = document.querySelector('[data-badge="compta"]');
     if (b) { b.textContent = list.length; b.classList.toggle("hidden", list.length === 0); }
+    publierBadges({ compta: list.length });
   } catch {}
 }
 const PROV_ICONS = { Caisse: "ti-cash", POS: "ti-device-desktop-analytics", Banque: "ti-building-bank",

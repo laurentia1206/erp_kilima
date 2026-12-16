@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import type { Bridge, Snapshot } from '../lib/runtime';
+import { useBadges } from './badges';
 import { ReportPreview } from './business/shared';
 
 interface Dashboard { requisitions_soumises: number; ordres_a_valider: number; avances_en_cours: number; avances_en_retard: number; avances_montant_usd: number; beneficiaires_bloques: number }
@@ -10,6 +11,7 @@ export function Home({ state, bridge }: { state: Snapshot; bridge: Bridge }) {
   const [retry, setRetry] = useState(0);
   const [preview, setPreview] = useState(false);
   const allowed = new Set(state.groups.flatMap(group => group.items.map(item => item.view)));
+  const badges = useBadges();
   useEffect(() => {
     let alive = true;
     setError('');
@@ -40,7 +42,7 @@ export function Home({ state, bridge }: { state: Snapshot; bridge: Bridge }) {
     <div className="workspace-section-heading"><h3>Tous vos modules</h3><span>{state.groups.length} espaces accessibles à votre compte</span></div>
     {state.groups.filter(group => group.name !== 'Pilotage').map((group, gi) => <section className="tile-section" key={group.name}>
       <h4 className="tile-section-title">{group.name}</h4>
-      <div className="tile-grid">{group.items.map((item, ii) => <button key={item.view} className={`tile tile-c${(gi * 3 + ii) % 8}${ii === 0 && group.items.length > 2 ? ' tile-lg' : ''}`} onClick={() => bridge.navigate(item.view, group.name)}><i className={`ti ${item.icon}`} aria-hidden="true" /><span className="tile-label">{item.label}</span><span className="tile-arrow" aria-hidden="true">→</span></button>)}</div>
+      <div className="tile-grid">{group.items.map((item, ii) => { const pending = item.badge && badges[item.badge] ? badges[item.badge] : 0; return <button key={item.view} className={`tile tile-c${(gi * 3 + ii) % 8}${ii === 0 && group.items.length > 2 ? ' tile-lg' : ''}`} onClick={() => bridge.navigate(item.view, group.name)}><i className={`ti ${item.icon}`} aria-hidden="true" /><span className="tile-label">{item.label}</span>{pending > 0 && <span className="tile-badge" title={`${pending} opération(s) en attente`}>{pending}</span>}<span className="tile-arrow" aria-hidden="true">→</span></button>; })}</div>
     </section>)}
     {preview && data && <ReportPreview bridge={bridge} state={state} onClose={() => setPreview(false)} report={{ title: 'Suivi des opérations', subtitle: 'Situation de la société active au moment de la consultation', columns: ['Indicateur', 'Nombre', 'Précision'], rows: metrics.map(metric => [metric.label, metric.count, metric.hint]), note: 'Ces indicateurs de suivi ne remplacent pas les états comptables.' }} />}
   </>;

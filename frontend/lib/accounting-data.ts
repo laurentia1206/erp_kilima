@@ -2,7 +2,9 @@ export interface Account { id: string; numero: string; intitule: string; classe:
 export interface Journal { id: string; code: string; libelle: string; type: string; actif: boolean }
 export interface Party { id: string; code: string; nom: string; type: string; actif: boolean; societe_id: string | null }
 export const partyLabel = (p: Party) => `${p.code} — ${p.nom} · ${p.type} · ${p.societe_id ? 'Société active' : 'Fiche partagée'}`;
-export const accountingStatuses: Record<string, string> = { '': 'Toutes les écritures', valide: 'Écritures validées', en_attente: 'Écritures en attente' };
+// Les livres ne reprennent par défaut QUE les écritures validées : une pièce
+// en attente de validation n'existe pas encore comptablement.
+export const accountingStatuses: Record<string, string> = { '': 'Écritures validées (les livres)', tous: 'Tout — validées et pièces en attente', en_attente: 'Pièces en attente seulement' };
 export interface BalanceData { annee: number; total_debit: number; total_credit: number; equilibre: boolean; lignes: { compte: string; intitule: string; debit: number; credit: number; solde_debiteur: number; solde_crediteur: number; solde_n1: number }[] }
 export interface LedgerMovement { date: string; piece: string; journal: string; libelle: string; tiers: string | null; lettrage: string | null; debit: number; credit: number; solde: number; statut: string }
 export interface LedgerAccount { compte: string; intitule: string; solde: number; mouvements: LedgerMovement[] }

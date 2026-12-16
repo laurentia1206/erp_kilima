@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { loadRuntime, type Bridge, type Snapshot } from '../lib/runtime';
+import { useBadges } from './badges';
 import { VIEWS } from '../lib/views';
 import { Login } from './login';
 import { Home } from './home';
@@ -69,6 +70,8 @@ export function ERP() {
     document.addEventListener('keydown', key);
     return () => document.removeEventListener('keydown', key);
   }, [state.user]);
+  const badges = useBadges();
+  const waiting = (badge?: string) => badge && badges[badge] ? badges[badge] : 0;
   const terms = normalize(search).trim().split(/\s+/).filter(Boolean);
   const groups = state.groups.map(group => ({ ...group, items: group.items.filter(item => terms.every(term => normalize(group.name + ' ' + item.label).includes(term))) })).filter(group => group.items.length);
   const shownGroup = search && !groups.some(group => group.name === openGroup) ? groups[0]?.name : openGroup;
@@ -80,10 +83,10 @@ export function ERP() {
       <aside id="sidebar" className="sidebar" aria-label="Navigation principale" inert={smallScreen && !mobile}>
         <div className="sidebar-logo"><div className="logo-icon"><Kilima360Mark size={34} light /></div><div><div className="logo-title">KILIMA 360</div><div className="logo-sub">ERP du groupe Kilima Holdings</div></div></div>
         <div className="nav-search-wrap"><label htmlFor="nav-search" className="sr-only">Rechercher un module</label><input id="nav-search" ref={searchRef} type="search" placeholder="Rechercher un module…" autoComplete="off" value={search} onChange={event => setSearch(event.target.value)} /><kbd>Ctrl K</kbd></div>
-        <nav id="sidebar-nav" aria-label="Modules">{groups.map(group => <div key={group.name} className={`nav-group${shownGroup === group.name ? '' : ' collapsed'}`}>
-          <button type="button" className="nav-group-hdr" data-toggle={group.name} aria-expanded={shownGroup === group.name} onClick={() => setOpenGroup(shownGroup === group.name ? null : group.name)}>{group.name}<i className="ti ti-chevron-down chev" aria-hidden="true" /></button>
-          <div className="nav-children">{group.items.map(item => <button key={item.view} type="button" className={`nav-item${state.view === item.view && shownGroup === group.name ? ' active' : ''}`} data-view={item.view} aria-current={state.view === item.view && shownGroup === group.name ? 'page' : undefined} onClick={() => bridge?.navigate(item.view, group.name)}><i className={`ti ${item.icon}`} aria-hidden="true" /> {item.label}{item.badge && <span className="nav-badge hidden" data-badge={item.badge} />}</button>)}</div>
-        </div>)}</nav>
+        <nav id="sidebar-nav" aria-label="Modules">{groups.map(group => { const groupWaiting = group.items.reduce((total, item) => total + waiting(item.badge), 0), holdsView = group.items.some(item => item.view === state.view); return <div key={group.name} className={`nav-group${shownGroup === group.name ? '' : ' collapsed'}${holdsView ? ' has-active' : ''}`}>
+          <button type="button" className="nav-group-hdr" data-toggle={group.name} aria-expanded={shownGroup === group.name} onClick={() => setOpenGroup(shownGroup === group.name ? null : group.name)}>{group.name}{groupWaiting > 0 && <span className="nav-badge" title={`${groupWaiting} opération(s) en attente`}>{groupWaiting}</span>}<i className="ti ti-chevron-down chev" aria-hidden="true" /></button>
+          <div className="nav-children">{group.items.map(item => <button key={item.view} type="button" className={`nav-item${state.view === item.view && shownGroup === group.name ? ' active' : ''}`} data-view={item.view} aria-current={state.view === item.view && shownGroup === group.name ? 'page' : undefined} onClick={() => bridge?.navigate(item.view, group.name)}><i className={`ti ${item.icon}`} aria-hidden="true" /> {item.label}{waiting(item.badge) > 0 && <span className="nav-badge">{waiting(item.badge)}</span>}</button>)}</div>
+        </div>; })}</nav>
         <div id="nav-empty" className={`nav-empty${groups.length ? ' hidden' : ''}`}>Aucun module trouvé.</div>
         <div className="sidebar-footer"><span className="status-dot" /> Finance · Commerce · Opérations</div>
       </aside>
