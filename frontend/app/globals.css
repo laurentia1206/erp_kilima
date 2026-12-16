@@ -348,3 +348,23 @@
 /* Point de vente : tuiles d'articles au meme langage que les cartes de course. */
 .pos-art { border-left: 4px solid var(--graym, #D3D1C7); }
 .pos-art:hover { box-shadow: 0 3px 10px rgba(0,0,0,.12); transform: translateY(-1px); border-left-color: var(--a, #854F0B); }
+/* Parc & echeances de maintenance : cartes au langage des courses. */
+.park-card { border-left: 4px solid var(--graym, #D3D1C7); }
+.park-card.vs-disponible { border-left-color: #0E9F6E; }
+.park-card.vs-immobilise { border-left-color: #E24B4A; }
+.park-card.vs-en_course, .park-card.vs-en_location { border-left-color: #2563EB; }
+.park-head .pill { margin-left: 0; }
+.park-alert { display: flex; align-items: flex-start; gap: 6px; background: #FBE9E5; color: #A33A24; border-radius: 8px; padding: 7px 10px; font-size: 12px; margin: 8px 0; }
+.park-alert-pills { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 36px; }
+.park-card section h3 { display: flex; align-items: center; gap: 8px; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--a, #854F0B); }
+.plan-state { font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 12px; background: var(--grayl, #F4F3EF); color: var(--gray, #5F5E5A); text-transform: none; letter-spacing: normal; }
+.plan-state.plan-ok { background: #E4F5EC; color: #0E7A54; }
+.plan-state.plan-bientot { background: #FDF0D4; color: #8A6413; }
+.plan-state.plan-echu { background: #FBE0DA; color: #A33A24; }
+.park-card progress { height: 8px; accent-color: #0E9F6E; }
+.park-card section.plan-bientot progress { accent-color: #D08A1F; }
+.park-card section.plan-echu progress { accent-color: #C2401F; }
+.park-card .actions-row { margin: 12px 0 0; }
+.park-card .actions-row .muted { margin-right: auto; font-size: 12px; align-self: center; }
+/* En-tete de zone (ex. Maintenance du parc sous la flotte). */
+.zone-hdr { margin: 22px 0 4px; }

@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { selectTableRows, tableCSV, type Cell } from '../../lib/table-data';
 import { ReportPreview, ErrorNotice, exportReport, message, number, type Report, type ScreenProps } from './shared';
 
-const statusTone=(value:string)=>/^(valide|validée?|payee?|payée?|terminee?|terminée?|libre|actif|ouverte?|recue?|reçue?|approuvee?|approuvée?)$/i.test(value)?'st-payee':/^(rejete.*|rejeté.*|annule.*|annulé.*|erreur|bloque.*|bloqué.*)$/i.test(value)?'st-rejetee':/attente|brouillon|soumis|due|a_|à /i.test(value)?'st-due':'st-envoye';
+const statusTone=(value:string)=>/^(valide|validée?|payee?|payée?|terminee?|terminée?|libre|actif|ouverte?|recue?|reçue?|approuvee?|approuvée?|disponible)$/i.test(value)?'st-payee':/^(rejete.*|rejeté.*|annule.*|annulé.*|erreur|bloque.*|bloqué.*|immobilis.*|panne)$/i.test(value)?'st-rejetee':/attente|brouillon|soumis|due|a_|à /i.test(value)?'st-due':'st-envoye';
 const statusColumn=(name:string)=>/^(statut|état|etat)$/i.test(name);
 const moneyColumn=(name:string)=>/USD|CDF|\b(HT|TTC)\b|^(montant|solde|prix|tarif|valeur|total|net|brut)/i.test(name)&&!/%|quantité|quantite|nombre|taux|points/i.test(name);
 
