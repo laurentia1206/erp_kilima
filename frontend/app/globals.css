@@ -276,28 +276,28 @@
 .security-attention { color:#9c3d13; }
 
 /* ── Gestion des courses : tableau de bord en blocs (demande de Laurent) ── */
-.course-board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; align-items: start; margin-top: 12px; }
-@media (max-width: 1250px) { .course-board { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 700px) { .course-board { grid-template-columns: 1fr; } }
-.course-col { background: var(--grayl, #F4F3EF); border: 1px solid var(--bdr, #E5E2D9); border-radius: 10px; padding: 10px; min-height: 160px; }
-.course-col-hdr { display: flex; align-items: flex-start; gap: 8px; padding: 2px 4px 10px; }
-.course-col-hdr i { font-size: 18px; color: var(--a, #854F0B); margin-top: 1px; }
-.course-col-hdr b { display: block; font-size: 12.5px; }
-.course-col-hdr small { display: block; font-size: 10.5px; color: var(--text2, #777); line-height: 1.3; }
-.course-count { margin-left: auto; background: var(--a, #854F0B); color: #fff; border-radius: 20px; padding: 2px 9px; font-size: 11px; font-weight: 800; }
-.course-count.empty { background: var(--graym, #D3D1C7); color: #555; }
-.course-cards { display: flex; flex-direction: column; gap: 8px; }
-.course-empty { font-size: 11.5px; color: var(--text2, #888); padding: 8px 4px; font-style: italic; }
-.course-card { display: flex; flex-direction: column; gap: 4px; text-align: left; background: #fff; border: 1px solid var(--bdr, #E5E2D9); border-left: 4px solid var(--graym, #D3D1C7); border-radius: 8px; padding: 10px 12px; cursor: pointer; transition: box-shadow .12s ease, transform .12s ease; font: inherit; }
-.course-card:hover { box-shadow: 0 3px 10px rgba(0,0,0,.12); transform: translateY(-1px); }
-.course-card .cc-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
-.course-card .cc-top b { white-space: nowrap; }
-.course-card .cc-top b { font-size: 12.5px; }
-.course-card .cc-state { font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--gray, #5F5E5A); background: var(--grayl, #F4F3EF); border-radius: 12px; padding: 2px 8px; white-space: nowrap; }
-.course-card .cc-route { font-size: 12px; font-weight: 600; }
-.course-card .cc-meta { font-size: 11px; color: var(--text2, #666); }
-.course-card .cc-ref { font-weight: 600; color: var(--a, #854F0B); }
-.course-card .cc-next { font-size: 10.5px; color: #1D4ED8; background: #EFF4FF; border-radius: 6px; padding: 3px 7px; margin-top: 2px; }
+.course-board, .k-board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; align-items: start; margin-top: 12px; }
+@media (max-width: 1250px) { .course-board, .k-board { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .course-board, .k-board { grid-template-columns: 1fr; } }
+.course-col, .k-col { background: var(--grayl, #F4F3EF); border: 1px solid var(--bdr, #E5E2D9); border-radius: 10px; padding: 10px; min-height: 160px; }
+.course-col-hdr, .k-col-hdr { display: flex; align-items: flex-start; gap: 8px; padding: 2px 4px 10px; }
+.course-col-hdr i, .k-col-hdr i { font-size: 18px; color: var(--a, #854F0B); margin-top: 1px; }
+.course-col-hdr b, .k-col-hdr b { display: block; font-size: 12.5px; }
+.course-col-hdr small, .k-col-hdr small { display: block; font-size: 10.5px; color: var(--text2, #777); line-height: 1.3; }
+.course-count, .k-count { margin-left: auto; background: var(--a, #854F0B); color: #fff; border-radius: 20px; padding: 2px 9px; font-size: 11px; font-weight: 800; }
+.course-count.empty, .k-count.empty { background: var(--graym, #D3D1C7); color: #555; }
+.course-cards, .k-cards { display: flex; flex-direction: column; gap: 8px; }
+.course-empty, .k-empty { font-size: 11.5px; color: var(--text2, #888); padding: 8px 4px; font-style: italic; }
+.course-card, .k-item { display: flex; flex-direction: column; gap: 4px; text-align: left; background: #fff; border: 1px solid var(--bdr, #E5E2D9); border-left: 4px solid var(--graym, #D3D1C7); border-radius: 8px; padding: 10px 12px; cursor: pointer; transition: box-shadow .12s ease, transform .12s ease; font: inherit; }
+.course-card:hover, .k-item:hover { box-shadow: 0 3px 10px rgba(0,0,0,.12); transform: translateY(-1px); }
+.course-card .cc-top, .k-item .cc-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
+.course-card .cc-top b, .k-item .cc-top b { white-space: nowrap; }
+.course-card .cc-top b, .k-item .cc-top b { font-size: 12.5px; }
+.course-card .cc-state, .k-item .cc-state { font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--gray, #5F5E5A); background: var(--grayl, #F4F3EF); border-radius: 12px; padding: 2px 8px; white-space: nowrap; }
+.course-card .cc-route, .k-item .cc-route { font-size: 12px; font-weight: 600; }
+.course-card .cc-meta, .k-item .cc-meta { font-size: 11px; color: var(--text2, #666); }
+.course-card .cc-ref, .k-item .cc-ref { font-weight: 600; color: var(--a, #854F0B); }
+.course-card .cc-next, .k-item .cc-next { font-size: 10.5px; color: #1D4ED8; background: #EFF4FF; border-radius: 6px; padding: 3px 7px; margin-top: 2px; }
 .course-card.cs-demande { border-left-color: #E8A33D; }
 .course-card.cs-brouillon { border-left-color: #9CA3AF; }
 .course-card.cs-validee { border-left-color: #2563EB; }
@@ -306,19 +306,45 @@
 .course-card.cs-facturee { border-left-color: #16A34A; }
 .course-card.cs-annulee { border-left-color: #E24B4A; opacity: .75; }
 /* Fiche course (dialogue) */
-.business-dialog:has(.course-file) { width: min(980px, calc(100vw - 48px)); max-width: none; }
-.course-actions-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
-.course-file-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-@media (max-width: 860px) { .course-file-grid { grid-template-columns: 1fr; } }
-.course-file-grid section { background: var(--grayl, #F6F5F1); border: 1px solid var(--bdr, #E5E2D9); border-radius: 10px; padding: 12px 14px; }
-.course-file-grid h3 { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--a, #854F0B); margin: 0 0 8px; }
-.course-file-grid dl { display: grid; grid-template-columns: minmax(120px, 38%) 1fr; gap: 4px 10px; margin: 0; font-size: 12px; }
-.course-file-grid dt { color: var(--text2, #777); }
-.course-file-grid dd { margin: 0; font-weight: 600; }
-.course-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
-.course-steps li { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; color: var(--text2, #888); }
-.course-steps li i { font-size: 16px; margin-top: 1px; }
-.course-steps li.fait { color: inherit; }
-.course-steps li.fait i { color: #16A34A; }
-.course-steps li span { display: flex; flex-direction: column; }
-.course-steps li small { font-size: 10px; color: var(--text2, #999); }
+.business-dialog:has(.course-file, .detail-wide) { width: min(980px, calc(100vw - 48px)); max-width: none; }
+.course-actions-row, .actions-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.course-file-grid, .detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 860px) { .course-file-grid, .detail-grid { grid-template-columns: 1fr; } }
+.course-file-grid section, .detail-grid section { background: var(--grayl, #F6F5F1); border: 1px solid var(--bdr, #E5E2D9); border-radius: 10px; padding: 12px 14px; }
+.course-file-grid h3, .detail-grid h3 { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--a, #854F0B); margin: 0 0 8px; }
+.course-file-grid dl, .detail-grid dl { display: grid; grid-template-columns: minmax(120px, 38%) 1fr; gap: 4px 10px; margin: 0; font-size: 12px; }
+.course-file-grid dt, .detail-grid dt { color: var(--text2, #777); }
+.course-file-grid dd, .detail-grid dd { margin: 0; font-weight: 600; }
+.course-steps, .steps-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+.course-steps li, .steps-list li { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; color: var(--text2, #888); }
+.course-steps li i, .steps-list li i { font-size: 16px; margin-top: 1px; }
+.course-steps li.fait, .steps-list li.fait { color: inherit; }
+.course-steps li.fait i, .steps-list li.fait i { color: #16A34A; }
+.course-steps li span, .steps-list li span { display: flex; flex-direction: column; }
+.course-steps li small, .steps-list li small { font-size: 10px; color: var(--text2, #999); }
+
+/* ── Charte Kilima generalisee : le langage visuel du module courses applique
+      a toutes les listes, fiches et formulaires de l'ERP (demande de Laurent). ── */
+/* En-tetes de cartes et de listes : titre de section en petites majuscules ambre
+   sur fond creme, comme les sections de la fiche de course. */
+.card { border-radius: 10px; }
+.card-hdr { background: linear-gradient(180deg, #FBFAF6, #F6F5F0); border-radius: 10px 10px 0 0; }
+.card-hdr-title, .native-list .card-hdr-title { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--a, #854F0B); font-weight: 700; }
+.card-hdr-title i { font-size: 15px; }
+.managed-list thead th { background: #FBFAF6; }
+.native-list .managed-list tbody tr:hover td { background: #FAF9F4; }
+/* Sections des formulaires (dialogues et ecrans) : memes titres de section. */
+.business-dialog form h3, .business-dialog section > h3, .business-dialog .business-dialog-body > h3,
+.native-workspace form h3 { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--a, #854F0B); margin: 18px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--bdr, #E5E2D9); }
+/* Groupes de champs encadres : panneau creme arrondi, legende en capsule. */
+.business-dialog fieldset.card, .native-workspace .pos-grid fieldset.card { background: var(--grayl, #F6F5F1); border: 1px solid var(--bdr, #E5E2D9); border-radius: 10px; }
+.business-dialog fieldset.card legend, .native-workspace .pos-grid fieldset.card legend { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--a, #854F0B); background: #fff; border: 1px solid var(--bdr, #E5E2D9); border-radius: 12px; padding: 2px 10px; }
+.business-dialog fieldset.card .business-line-card, .business-dialog fieldset.card .form-input, .business-dialog fieldset.card .form-select, .business-dialog fieldset.card .form-textarea { background: #fff; }
+/* Lignes repetees (articles, echeances...) : cartes blanches dans le panneau. */
+.business-line-card { background: #fff; border: 1px solid var(--bdr, #E5E2D9); border-radius: 8px; }
+/* Barres d'outils et filtres : meme panneau creme que les colonnes du board. */
+.native-workspace .business-toolbar { background: var(--grayl, #F6F5F1); border-radius: 10px; }
+.native-workspace .business-toolbar:has(>button[aria-pressed]):not(:has(input,select)) { background: transparent; }
+/* Point de vente : tuiles d'articles au meme langage que les cartes de course. */
+.pos-art { border-left: 4px solid var(--graym, #D3D1C7); }
+.pos-art:hover { box-shadow: 0 3px 10px rgba(0,0,0,.12); transform: translateY(-1px); border-left-color: var(--a, #854F0B); }
