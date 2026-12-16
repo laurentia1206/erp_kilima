@@ -488,26 +488,28 @@ def _creer_facture(request, sid):
             fac.arsp_pct = arsp_pct
             fac.montant_arsp = round(fac.total_ht * arsp_pct / 100, 2)
 
-        # ── Mouvements de stock (CUMP, dépôt central) ────────────────
+        # ── Mouvements de stock (CUMP, dépôt choisi — défaut central) ─
+        # Une vente directe (achetée au groupe, livrée au client final)
+        # entre et sort par un dépôt de transit, jamais par un magasin.
         cout_ventes = 0.0
         stock_par_compte: dict[str, float] = {}
-        central = stock_lib.depot_central(sid)
+        depot_fac = stock_lib.depot_ou_central(sid, payload.get("depot_id"))
         for lm, art in lm_pairs:
             if not art or not art.gere_stock:
                 continue
             qte = float(lm.qte)
             if type_ == "achat":
                 valeur = round(float(lm.cout_entree), 2)
-                stock_lib.entree(art, central, qte, valeur, "achat", numero,
+                stock_lib.entree(art, depot_fac, qte, valeur, "achat", numero,
                                  jour=jour)
             else:
-                dispo = stock_lib.qte_disponible(central.id, art.id)
+                dispo = stock_lib.qte_disponible(depot_fac.id, art.id)
                 if dispo < qte - 1e-6:
                     return refus({"detail": f"Stock insuffisant pour {art.code} "
-                                            f"au dépôt central : {dispo} "
-                                            f"{art.unite} disponible(s), {qte} "
-                                            f"demandé(s)."}, status=409)
-                valeur = stock_lib.sortie(art, central, qte, "vente", numero,
+                                            f"au dépôt « {depot_fac.libelle} » : "
+                                            f"{dispo} {art.unite} disponible(s), "
+                                            f"{qte} demandé(s)."}, status=409)
+                valeur = stock_lib.sortie(art, depot_fac, qte, "vente", numero,
                                           jour=jour)
                 cout_ventes += valeur
             stock_par_compte[art.compte_stock] = round(
@@ -709,8 +711,15 @@ def _commande_dict(c: Commande) -> dict:
                  "course_statut": course.statut if course else None,
                  "reception": intersociete_lib.reception_po_resume(c),
                  "etapes": intersociete_lib.etapes_po(c)}
+    dep_rec = None
+    if c.depot_reception_id:
+        from apps.stocks.models import Depot as _Depot
+        dep_rec = _Depot.objects.filter(id=c.depot_reception_id).first()
     return {"id": str(c.id), "numero": c.numero, "tiers": tiers.nom if tiers else None,
             "tiers_id": str(c.tiers_id), "date": c.date_commande.isoformat(),
+            "depot_reception_id": str(c.depot_reception_id) if c.depot_reception_id else None,
+            "depot_reception": dep_rec.libelle if dep_rec else None,
+            "depot_reception_type": dep_rec.type if dep_rec else None,
             "statut": c.statut,
             "date_livraison_prevue": c.date_livraison_prevue.isoformat()
             if c.date_livraison_prevue else None,
@@ -841,6 +850,9 @@ class CommandeViewSet(MetierModelViewSet):
             with transaction.atomic():
                 jour = date.fromisoformat(payload["date_commande"]) \
                     if payload.get("date_commande") else date.today()
+                depot_rec = stock_lib.depot_ou_central(
+                    sid, payload["depot_reception_id"]).id \
+                    if payload.get("depot_reception_id") else None
                 cmd = Commande.objects.create(
                     societe_id=sid,
                     numero=services.next_numero("commande", jour.year, societe.code,
@@ -851,6 +863,7 @@ class CommandeViewSet(MetierModelViewSet):
                     reference_fournisseur=payload.get("reference_fournisseur") or None,
                     destination=(payload.get("destination") or "").strip() or None,
                     transporteur_societe_id=payload.get("transporteur_societe_id"),
+                    depot_reception_id=depot_rec,
                     intra_groupe=payload.get("intra_groupe", False)
                     or bool(tiers.intra_groupe),
                     created_by=request.user.id, created_at=services.maintenant())
@@ -903,6 +916,9 @@ class CommandeViewSet(MetierModelViewSet):
                 c.date_livraison_prevue = date.fromisoformat(payload["date_livraison_prevue"]) \
                     if payload.get("date_livraison_prevue") else None
                 c.reference_fournisseur = payload.get("reference_fournisseur") or None
+                c.depot_reception_id = stock_lib.depot_ou_central(
+                    c.societe_id, payload["depot_reception_id"]).id \
+                    if payload.get("depot_reception_id") else None
                 c.intra_groupe = payload.get("intra_groupe", False) or bool(tiers.intra_groupe)
                 c.total_ht = _lignes_commande_depuis(payload, c.id, c.societe_id)
                 c.save()
@@ -1051,12 +1067,14 @@ class CommandeViewSet(MetierModelViewSet):
                     lm.cout = round(float(lm.montant_ht) + part, 2)
                     lm.save(update_fields=["frais_reparti", "cout"])
 
-            # Entrées de stock (dépôt central) + agrégats par compte
+            # Entrées de stock au dépôt de réception choisi (payload >
+            # commande > central) + agrégats par compte
             goods_par_compte, frais_par_compte = {}, {}
-            central = stock_lib.depot_central(cmd.societe_id)
+            depot_rec = stock_lib.depot_ou_central(
+                cmd.societe_id, payload.get("depot_id") or cmd.depot_reception_id)
             for lm, lc, art in lignes_rec:
                 if art and art.gere_stock:
-                    stock_lib.entree(art, central, float(lm.qte), float(lm.cout),
+                    stock_lib.entree(art, depot_rec, float(lm.qte), float(lm.cout),
                                      "reception", rec.numero, jour=jour)
                 goods_par_compte[lm.compte_stock] = round(
                     goods_par_compte.get(lm.compte_stock, 0.0) + float(lm.montant_ht), 2)

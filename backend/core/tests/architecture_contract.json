@@ -45,6 +45,8 @@
   "api/stock/depots",
   "api/stock/depots/<uuid:depot_id>",
   "api/stock/depots-etat",
+  "api/stock/transit",
+  "api/stock/exploitation-pv",
   "api/stock/transferts",
   "api/stock/inventaires",
   "api/stock/inventaires/importer",

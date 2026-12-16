@@ -18,7 +18,9 @@ const HUBS: Record<string, { intro: string; cards: ReportCard[] }> = {
     cards: [
       { view: 'stock', icon: 'ti-packages', title: 'État du stock & valorisation', desc: 'Quantités disponibles et valeur au coût moyen pondéré. Export PDF / Excel.' },
       { view: 'inventaires', icon: 'ti-clipboard-check', title: 'Inventaires & écarts', desc: 'Comptages physiques par dépôt : théorique vs réel, écarts valorisés et ajustements.' },
-      { view: 'rapports-commercial', icon: 'ti-history', title: 'Historique des entrées', desc: 'Toutes les entrées en stock : achats, transferts, inventaires et autres origines.' }],
+      { view: 'rapports-commercial', icon: 'ti-history', title: 'Historique des entrées', desc: 'Toutes les entrées en stock : achats, transferts, inventaires et autres origines.' },
+      { view: 'rapports-commercial', icon: 'ti-building-store', title: 'Exploitation par point de vente', desc: 'CA, coût des marchandises, marge et écarts d’inventaire de chaque point de vente (onglet dédié).' },
+      { view: 'depots', icon: 'ti-transfer', title: 'Dépôts de transit', desc: 'Ventes directes intersociétés : chaque dépôt de transit doit revenir à zéro une fois l’opération bouclée.' }],
   },
   'rapports-transport': {
     intro: 'Les rapports d’exploitation du transport.',

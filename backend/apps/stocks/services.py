@@ -35,6 +35,20 @@ def depot_central(societe_id) -> Depot:
     return depot
 
 
+def depot_ou_central(societe_id, depot_id) -> Depot:
+    """Depot de reception choisi (commande ou payload), sinon central.
+    Refuse un depot inactif ou d'une autre societe."""
+    if depot_id:
+        depot = Depot.objects.filter(id=depot_id, societe_id=societe_id,
+                                     actif=True).first()
+        if not depot:
+            raise ValidationError({"detail": "Le dépôt de réception est "
+                                             "inactif ou appartient à une autre "
+                                             "société."})
+        return depot
+    return depot_central(societe_id)
+
+
 def depot_du_point_vente(pv, societe_id) -> Depot:
     if pv is not None and pv.depot_id:
         depot = Depot.objects.filter(id=pv.depot_id, societe_id=societe_id, actif=True).first()

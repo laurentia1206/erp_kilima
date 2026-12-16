@@ -26,7 +26,7 @@ from core import services as services
 from apps.stocks import services as stock_lib
 from core.auth import assert_acces_societe, assert_role
 from core.erreurs import refus
-from apps.stocks.models import Article, Depot, InventaireDepot, LigneInventaireDepot, LigneTransfertDepot, StockDepot, TransfertDepot
+from apps.stocks.models import Article, Depot, InventaireDepot, LigneInventaireDepot, LigneTransfertDepot, MouvementStock, StockDepot, TransfertDepot
 from apps.comptabilite.models import Ecriture
 from apps.commercial.models import PointVente
 from core.models import Societe
@@ -70,8 +70,9 @@ class DepotViewSet(MetierModelViewSet):
                 return refus({"detail": f"Le dépôt {code} existe déjà."}, status=409)
             with transaction.atomic():
                 stock_lib.depot_central(sid)   # garantit l'existence du central
+                type_depot = "transit" if payload.get("type") == "transit" else "dedie"
                 d = Depot.objects.create(societe_id=sid, code=code, libelle=libelle,
-                                         type="dedie", created_by=request.user.id,
+                                         type=type_depot, created_by=request.user.id,
                                          created_at=services.maintenant())
                 services.enregistrer_audit(request.user.id, "INSERT", "depot", d.id,
                                            None, {"libelle": libelle})
@@ -81,7 +82,7 @@ class DepotViewSet(MetierModelViewSet):
         q = self.get_queryset()
         if request.query_params.get("toutes") != "1":
             q = q.filter(actif=True)
-        ordre = {"central": 0, "dedie": 1}
+        ordre = {"central": 0, "dedie": 1, "transit": 2}
         rows = sorted(q, key=lambda d: (ordre.get(d.type, 2), d.libelle))
         return Response(self.get_serializer(rows, many=True).data)
 
@@ -131,6 +132,87 @@ class DepotViewSet(MetierModelViewSet):
 
 class EtatDepotViewSet(MetierViewSet):
     """Ressource EtatDepot ; contrats HTTP et validations métier conservés."""
+
+    @action(detail=False, methods=['get'])
+    def transit(self, request):
+        """Depots de transit a solder. Un depot de transit trace les ventes
+        directes (ex. achete a DAKAM, livre au client final) : tout solde
+        restant = marchandise payee non livree, ou livree non facturee."""
+        sid = _societe_param(request)
+        roles = assert_acces_societe(request.user, sid)
+        assert_role(roles, ROLES)
+        arts = {str(a.id): a for a in Article.objects.filter(societe_id=sid)}
+        out = []
+        for d in Depot.objects.filter(societe_id=sid, type="transit", actif=True):
+            lignes = []
+            for sd in StockDepot.objects.filter(depot_id=d.id):
+                if abs(float(sd.qte)) < 1e-9 and abs(float(sd.valeur)) < 0.005:
+                    continue
+                a = arts.get(str(sd.article_id))
+                lignes.append({"code": a.code if a else "?",
+                               "designation": a.designation if a else "Article supprime",
+                               "unite": a.unite if a else None,
+                               "qte": float(sd.qte), "valeur": float(sd.valeur)})
+            lignes.sort(key=lambda x: x["designation"])
+            out.append({"depot": _depot_dict(d), "lignes": lignes, "solde": not lignes,
+                        "valeur": round(sum(ln["valeur"] for ln in lignes), 2)})
+        return Response({"depots": out,
+                         "valeur_totale": round(sum(x["valeur"] for x in out), 2)})
+
+    @action(detail=False, methods=['get'])
+    def exploitation_pv(self, request):
+        """Compte d'exploitation par point de vente : chiffre d'affaires des
+        factures du point de vente, cout des marchandises sorties de son
+        depot, marge et ecarts d'inventaire valides de la periode."""
+        sid = _societe_param(request)
+        roles = assert_acces_societe(request.user, sid)
+        assert_role(roles, ROLES)
+        try:
+            du = date.fromisoformat(request.query_params["du"]) \
+                if request.query_params.get("du") else date.today().replace(month=1, day=1)
+            au = date.fromisoformat(request.query_params["au"]) \
+                if request.query_params.get("au") else date.today()
+        except ValueError:
+            return refus({"detail": "Dates invalides."}, status=422)
+        from apps.commercial.models import Facture
+        rows = []
+        for pv in PointVente.objects.filter(societe_id=sid, actif=True):
+            depot = stock_lib.depot_du_point_vente(pv, sid)
+            ca = round(sum(float(f.total_ht) for f in Facture.objects.filter(
+                societe_id=sid, type="vente", point_vente_id=pv.id,
+                date_facture__gte=du, date_facture__lte=au)
+                .exclude(statut="annulee")), 2)
+            cogs = entrees = 0.0
+            for m in MouvementStock.objects.filter(depot_id=depot.id,
+                                                   date_mvt__gte=du,
+                                                   date_mvt__lte=au):
+                val = float(m.valeur)
+                if m.sens == "sortie" and m.type_operation == "vente":
+                    cogs += val
+                elif m.sens == "entree" and m.type_operation == "retour_vente":
+                    cogs -= val
+                elif m.sens == "entree" and m.type_operation in (
+                        "achat", "reception", "transfert"):
+                    entrees += val
+            ecarts = round(sum(float(i.ecart_valeur) for i in
+                               InventaireDepot.objects.filter(
+                                   depot_id=depot.id, statut="valide",
+                                   date_inventaire__gte=du,
+                                   date_inventaire__lte=au)), 2)
+            cogs = round(cogs, 2)
+            marge = round(ca - cogs, 2)
+            rows.append({"point_vente": pv.libelle, "depot": depot.libelle,
+                         "ca_ht": ca, "cout_marchandises": cogs, "marge": marge,
+                         "taux_marge": round(marge / ca * 100, 1) if ca else 0.0,
+                         "entrees": round(entrees, 2),
+                         "ecarts_inventaire": ecarts,
+                         "resultat": round(marge + ecarts, 2)})
+        rows.sort(key=lambda r: -r["ca_ht"])
+        totaux = {k: round(sum(r[k] for r in rows), 2)
+                  for k in ("ca_ht", "cout_marchandises", "marge", "entrees",
+                            "ecarts_inventaire", "resultat")}
+        return Response({"du": du.isoformat(), "au": au.isoformat(),
+                         "lignes": rows, "totaux": totaux})
 
     @action(detail=False, methods=['get'])
     def etat_depot(self, request):

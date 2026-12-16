@@ -125,7 +125,10 @@ class CommandeViewSet(MetierModelViewSet):
                     if art and art.gere_stock:
                         val = round(recu * pu, 2)
                         from apps.stocks import services as stock_lib
-                        stock_lib.entree(art, stock_lib.depot_central(cmd.societe_id),
+                        depot_rec = stock_lib.depot_ou_central(
+                            cmd.societe_id,
+                            payload.get("depot_id") or cmd.depot_reception_id)
+                        stock_lib.entree(art, depot_rec,
                                          recu, val, "achat", numero, jour=jour)
                         stock_par_compte[art.compte_stock] = round(
                             stock_par_compte.get(art.compte_stock, 0.0) + val, 2)
@@ -217,7 +220,14 @@ def _annuler_reception(request, reception_id):
                 if art and art.gere_stock:
                     val = round(recu * pu, 2)
                     from apps.stocks import services as stock_lib
-                    stock_lib.sortie(art, stock_lib.depot_central(rec.societe_id),
+                    from apps.stocks.models import MouvementStock as _Mvt
+                    mvt_orig = _Mvt.objects.filter(
+                        reference=rec.numero, article_id=art.id,
+                        sens="entree").first()
+                    depot_rec = stock_lib.depot_ou_central(
+                        rec.societe_id,
+                        mvt_orig.depot_id if mvt_orig else cmd.depot_reception_id)
+                    stock_lib.sortie(art, depot_rec,
                                      recu, "annulation_reception",
                                      f"ANN-{rec.numero}", jour=jour, valeur=val)
                     stock_par_compte[art.compte_stock] = round(

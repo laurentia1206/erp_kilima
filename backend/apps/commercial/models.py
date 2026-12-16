@@ -114,6 +114,9 @@ class Commande(models.Model):
     destination = models.CharField(max_length=255, null=True, blank=True)
     transporteur_societe_id = models.UUIDField(null=True, blank=True)
     devis_lie_id = models.UUIDField(null=True, blank=True)
+    # Depot qui recevra la marchandise (null = depot central). Un depot de
+    # type "transit" trace les ventes directes sans passage en magasin.
+    depot_reception_id = models.UUIDField(null=True, blank=True)
     created_by = models.UUIDField(null=True, blank=True)
     created_at = models.DateTimeField(null=True, blank=True)
 
