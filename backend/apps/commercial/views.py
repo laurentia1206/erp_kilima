@@ -2336,8 +2336,8 @@ class PointDeVenteViewSet(MetierViewSet):
                 "espece": comptabilite._compte("compte_tampon_pos", sid),
                 "mobile_money": comptabilite._compte("compte_mobile_money", sid),
                 "banque": comptabilite._compte("compte_banque", sid),
-                "credit": comptabilite._compte("compte_client", sid),
-                "chambre": comptabilite._compte("compte_client", sid),
+                "credit": comptabilite._compte_tiers(tiers, "compte_client", sid),
+                "chambre": comptabilite._compte_tiers(tiers, "compte_client", sid),
             }
             encaissements = []
             if du_cash > 0:
@@ -2613,7 +2613,7 @@ class PointDeVenteViewSet(MetierViewSet):
             # Remboursement espèces : au tampon POS, comme la vente d'origine —
             # la remise nette en caisse se régularise à la clôture de session.
             compte_remb = comptabilite._compte("compte_tampon_pos", sid) \
-                if mode == "espece" else comptabilite._compte("compte_client", sid)
+                if mode == "espece" else comptabilite._compte_tiers(tiers, "compte_client", sid)
             remboursements = [{"compte": compte_remb, "montant_usd": t_ttc,
                                "tiers_id": tiers.id if mode == "credit" else None,
                                "libelle": f"Remboursement {numero}" if mode == "espece"

@@ -727,8 +727,8 @@ class SejourViewSet(MetierModelViewSet):
             fac.total_tva = total_tva
             fac.total_ttc = round(total_ht + total_tva, 2)
             lignes_ecr = [{"sens": "D",
-                           "compte": comptabilite._compte("compte_client",
-                                                          s.societe_id),
+                           "compte": comptabilite._compte_tiers(tiers, "compte_client",
+                                                                s.societe_id),
                            "montant_usd": float(fac.total_ttc), "tiers_id": tiers.id,
                            "libelle": f"Séjour {s.numero} — {tiers.nom}"},
                           {"sens": "C",

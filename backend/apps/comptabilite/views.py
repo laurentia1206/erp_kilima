@@ -371,6 +371,100 @@ class CompteViewSet(MetierModelViewSet):
         return Response({"comptes_crees": crees})
 
 
+    @action(detail=False, methods=['post'])
+    def importer(self, request):
+        """Importe un plan de comptes depuis un fichier Excel (.xlsx) ou CSV à
+        deux colonnes : numéro, intitulé (lignes d'en-tête et de classe sans
+        intitulé ignorées). N'écrase jamais un compte présent — réimportable
+        sans risque. Les sous-comptes de tiers (401, 411, 408…) sont marqués
+        auxiliaires comme dans le référentiel."""
+        sid = _societe_param(request)
+        _acces_compta(request, sid)
+        f = request.FILES.get("file")
+        if not f:
+            return refus({"detail": "Joignez le fichier du plan (colonne A : "
+                                    "numéro, colonne B : intitulé)."}, status=422)
+        if f.size > 5 * 1024 * 1024:
+            return refus({"detail": "Fichier trop lourd (5 Mo maximum)."}, status=422)
+        nom = (f.name or "").lower()
+        lignes: list[tuple[str, str]] = []
+        try:
+            if nom.endswith((".xlsx", ".xlsm")):
+                from openpyxl import load_workbook
+                wb = load_workbook(f, read_only=True, data_only=True)
+                ws = wb.worksheets[0]
+                for row in ws.iter_rows(max_col=2, values_only=True):
+                    lignes.append((row[0], row[1] if len(row) > 1 else None))
+                wb.close()
+            elif nom.endswith((".csv", ".txt")):
+                brut = f.read()
+                try:
+                    texte = brut.decode("utf-8-sig")
+                except UnicodeDecodeError:
+                    texte = brut.decode("cp1252")
+                import csv as csv_lib
+                sep = ";" if texte.count(";") >= texte.count(",") else ","
+                for row in csv_lib.reader(texte.splitlines(), delimiter=sep):
+                    lignes.append((row[0] if row else None,
+                                   row[1] if len(row) > 1 else None))
+            else:
+                return refus({"detail": "Format non reconnu : fournissez un "
+                                        ".xlsx ou un .csv."}, status=422)
+        except Exception:
+            return refus({"detail": "Fichier illisible : vérifiez qu'il s'agit "
+                                    "bien d'un classeur Excel ou d'un CSV."},
+                         status=422)
+        if len(lignes) > 3000:
+            return refus({"detail": "Plus de 3 000 lignes : scindez le fichier."},
+                         status=422)
+
+        def _numero(v):
+            if v is None:
+                return ""
+            if isinstance(v, float) and v.is_integer():
+                v = int(v)
+            return str(v).strip()
+
+        existants = set(Compte.objects.filter(societe_id=sid)
+                        .values_list("numero", flat=True))
+        vus, a_creer, rejets = set(), [], []
+        premiere = True
+        for i, (c1, c2) in enumerate(lignes, start=1):
+            num = _numero(c1)
+            intitule = (str(c2).strip() if c2 is not None else "")[:255]
+            if not num and not intitule:
+                continue
+            en_tete, premiere = premiere, False
+            if not num.isdigit():
+                # 1re ligne non numérique = en-tête (« Numéro ; Intitulé ») :
+                # ignorée sans erreur ; ailleurs, la ligne est signalée.
+                if not en_tete and num:
+                    rejets.append(f"ligne {i} : numéro « {num} » non numérique")
+                continue
+            if not intitule:
+                rejets.append(f"ligne {i} : le compte {num} n'a pas d'intitulé")
+                continue
+            if len(num) > 16:
+                rejets.append(f"ligne {i} : numéro {num} trop long (16 chiffres max)")
+                continue
+            if num in vus or num in existants:
+                continue
+            vus.add(num)
+            a_creer.append((num, intitule))
+        with transaction.atomic():
+            for num, intitule in a_creer:
+                Compte.objects.create(
+                    societe_id=sid, numero=num, intitule=intitule, classe=num[0],
+                    auxiliaire=num[:3] in plan_syscohada.COMPTES_AUXILIAIRES,
+                    actif=True)
+        deja = sum(1 for l in lignes if _numero(l[0]) in existants)
+        services.enregistrer_audit(request.user.id, "IMPORT", "compte", sid, None,
+                                   {"fichier": f.name, "crees": len(a_creer),
+                                    "deja_presents": deja})
+        return Response({"comptes_crees": len(a_creer), "deja_presents": deja,
+                         "rejets": rejets[:20], "rejets_total": len(rejets)})
+
+
     def partial_update(self, request, compte_id):
         c = Compte.objects.filter(id=compte_id).first()
         if not c:

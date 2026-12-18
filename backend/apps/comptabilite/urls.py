@@ -14,6 +14,7 @@ urlpatterns = [
     path("comptabilite/grand-livre", compta_views.EtatComptableViewSet.as_view({'get': 'grand_livre'}, http_method_names=['get', 'options'], detail=False, basename='etat_comptable')),
     path("comptabilite/plan-comptable", compta_views.CompteViewSet.as_view({'get': 'list', 'post': 'create'}, http_method_names=['get', 'post', 'options'], detail=False, basename='compte')),
     path("comptabilite/plan-comptable/charger-syscohada", compta_views.CompteViewSet.as_view({'post': 'charger_syscohada'}, http_method_names=['post', 'options'], detail=False, basename='compte')),
+    path("comptabilite/plan-comptable/importer", compta_views.CompteViewSet.as_view({'post': 'importer'}, http_method_names=['post', 'options'], detail=False, basename='compte')),
     path("comptabilite/plan-comptable/<uuid:compte_id>", compta_views.CompteViewSet.as_view({'patch': 'partial_update'}, http_method_names=['patch', 'options'], detail=True, basename='compte')),
     path("comptabilite/journaux", compta_views.JournalViewSet.as_view({'get': 'list', 'post': 'create'}, http_method_names=['get', 'post', 'options'], detail=False, basename='journal')),
     path("comptabilite/lettrage", compta_views.EtatComptableViewSet.as_view({'get': 'get_lettrage', 'post': 'post_lettrage'}, http_method_names=['get', 'post', 'options'], detail=False, basename='etat_comptable')),

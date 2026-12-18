@@ -561,7 +561,7 @@ class ExploitationEnginViewSet(MetierViewSet):
             fac.total_tva = total_tva
             fac.total_ttc = round(total_ht + total_tva, 2)
             cpt_produit = comptabilite._compte("compte_vente_location", sid)
-            lignes_ecr = [{"sens": "D", "compte": comptabilite._compte("compte_client", sid),
+            lignes_ecr = [{"sens": "D", "compte": comptabilite._compte_tiers(tiers, "compte_client", sid),
                            "montant_usd": float(fac.total_ttc), "tiers_id": tiers.id,
                            "libelle": f"Facture location engins {numero} — {tiers.nom}"},
                           {"sens": "C", "compte": cpt_produit,

@@ -692,7 +692,7 @@ class CourseViewSet(MetierModelViewSet):
                     [{"sens": "D", "compte": cpt_st, "montant_usd": cout,
                       "libelle": f"Sous-traitance {c.numero} ({cam.immatriculation})"},
                      {"sens": "C",
-                      "compte": comptabilite._compte("compte_fournisseur", c.societe_id),
+                      "compte": comptabilite._compte_tiers(prop, "compte_fournisseur", c.societe_id),
                       "montant_usd": cout, "tiers_id": prop.id,
                       "libelle": f"Dû à {prop.nom} — {c.numero}"}],
                     "sous_traitance", "facture", fa.id, numero, request.user.id,
@@ -1214,7 +1214,7 @@ class TransportViewSet(MetierViewSet):
 
             # Écriture : D 411 / C 706 (+ C 4431)
             cpt_produit = comptabilite._compte("compte_vente_transport", sid)
-            lignes = [{"sens": "D", "compte": comptabilite._compte("compte_client", sid),
+            lignes = [{"sens": "D", "compte": comptabilite._compte_tiers(tiers, "compte_client", sid),
                        "montant_usd": float(fac.total_ttc), "tiers_id": tiers.id,
                        "libelle": f"Client {tiers.nom} — {numero}"},
                       {"sens": "C", "compte": cpt_produit,
