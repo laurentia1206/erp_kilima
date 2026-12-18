@@ -102,16 +102,18 @@ class FraisReceptionInterTests(TestCase):
         r = self._receptionner(frais={'transport': True,
                                       'ordres': [str(self.od.id)]})
         self.assertEqual(r.status_code, 201, r.content)
-        # Transport provisionné : 100 constatés × 0,60 = 60 ; part stock 95/100 = 57
+        # Transport dû : seuls les 95 sacs livrés — 95 × 0,60 = 57 (les 3 USD
+        # de transport des 5 manquants ne sont pas dus au transporteur).
         # Manutention : 25, tout au stock. Stock = 95×10 + 57 + 25 = 1032.
         sd = StockDepot.objects.filter(article_id=self.art.id).first()
         self.assertEqual(float(sd.qte), 95.0)
         self.assertEqual(float(sd.valeur), 1032.0)
-        self.assertEqual(_solde_compte(self.ach.id, '408'), 60.0)
+        self.assertEqual(_solde_compte(self.ach.id, '408'), 57.0)
         frais = list(FraisReceptionInter.objects.all().order_by('source'))
         self.assertEqual([f.source for f in frais], ['depense', 'transport'])
-        self.assertEqual(float(frais[1].montant_usd), 60.0)
+        self.assertEqual(float(frais[1].montant_usd), 57.0)
         self.assertEqual(float(frais[1].montant_stock_usd), 57.0)
+        self.assertIn('3 USD de transport des manquants', frais[1].libelle)
         self.assertEqual(frais[1].statut_fnp, 'ouvert')
 
         # L'ordre ne se rattache pas deux fois
@@ -130,16 +132,24 @@ class FraisReceptionInterTests(TestCase):
         r = self.client.post(f'/api/transport/facturer?societe_id={self.tra.id}',
                              {'course_ids': [str(self.course.id)]}, format='json')
         self.assertEqual(r.status_code, 201, r.content)
-        # Facture 100 × 0,60 = 60 = provision → 408 soldé, pas de double charge
+        # Facture définitive = 95 livrés × 0,60 = 57 (les 5 manquants ne sont
+        # pas facturés) = provision → 408 soldé, pas de double charge.
+        fac_transp = Facture.objects.filter(societe_id=self.tra.id,
+                                            type='vente').first()
+        self.assertEqual(float(fac_transp.total_ht), 57.0)
+        from apps.commercial.models import LigneFacture
+        des = LigneFacture.objects.filter(facture_id=fac_transp.id).first().designation
+        self.assertIn('manquants : transport déduit −3 $', des)
         self.assertEqual(_solde_compte(self.ach.id, '408'), 0.0)
         f = FraisReceptionInter.objects.get(source='transport')
         self.assertEqual(f.statut_fnp, 'solde')
         miroir = Facture.objects.filter(societe_id=self.ach.id, type='achat',
                                         intra_groupe=True).first()
         self.assertIsNotNone(miroir)
-        self.assertEqual(float(miroir.total_ht), 60.0)
-        # La charge 611 nette = provision 60 (rien de plus après le miroir)
-        self.assertEqual(_solde_compte(self.ach.id, '611'), -60.0)
+        self.assertEqual(float(miroir.total_ht), 57.0)
+        # La charge 611 nette = provision 57 (rien de plus après le miroir) :
+        # le coût des 95 sacs porte bien la facture définitive du transport.
+        self.assertEqual(_solde_compte(self.ach.id, '611'), -57.0)
 
     def test_annulation_extourne_la_provision_et_libere_l_ordre(self):
         r = self._receptionner(frais={'transport': True,

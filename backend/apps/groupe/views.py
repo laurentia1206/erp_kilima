@@ -207,9 +207,12 @@ def _appliquer_frais_reception(request, cmd, rec, payload, entrees,
     """Frais accessoires d'achat de la réception : transport du groupe au
     prix convenu (charge 611 / provision 408, soldée par la facture miroir)
     et dépenses du circuit réquisition→ordre exécuté. La part des quantités
-    reçues est incorporée au coût d'entrée (répartition par valeur) ; le
-    transport des manquants reste en charge. Retourne une réponse d'erreur,
-    ou None si tout est appliqué (la liste `entrees` est modifiée en place)."""
+    reçues est incorporée au coût d'entrée (répartition par valeur). Le
+    transport des manquants n'est pas dû au transporteur (demande de
+    Laurent) : seule la part des quantités livrées est provisionnée, et la
+    facture de la course est elle aussi établie manquants déduits. Retourne
+    une réponse d'erreur, ou None si tout est appliqué (la liste `entrees`
+    est modifiée en place)."""
     frais_in = payload.get("frais") or {}
     a_creer = []            # (source, libelle, montant, part_stock, course, ordre)
     transport_total = 0.0
@@ -230,16 +233,25 @@ def _appliquer_frais_reception(request, cmd, rec, payload, entrees,
                 return refus({"detail": f"Le forfait de la course {course.numero} "
                                         f"est déjà provisionné par une réception "
                                         f"précédente."}, status=409)
-            transport_total = round(float(course.prix_unitaire), 2)
+            plein = round(float(course.prix_unitaire), 2)
         else:
-            transport_total = round(qte_constatee * float(course.prix_unitaire), 2)
-        if transport_total <= 0:
-            return refus({"detail": "Montant de transport nul."}, status=409)
-        part_stock = round(transport_total * (qte_en_stock / qte_constatee), 2) \
+            plein = round(qte_constatee * float(course.prix_unitaire), 2)
+        # Les manquants ne voyagent pas : leur part de transport n'est pas
+        # due au transporteur. On ne provisionne que la part des quantités
+        # livrées, qui entre en totalité au coût d'entrée.
+        transport_total = round(plein * (qte_en_stock / qte_constatee), 2) \
             if qte_constatee > 0 else 0.0
-        a_creer.append(("transport",
-                        f"Transport course {course.numero} — prix convenu",
-                        transport_total, part_stock, course, None))
+        retenue = round(plein - transport_total, 2)
+        if transport_total <= 0:
+            return refus({"detail": "Aucune quantité livrée dans cette réception : "
+                                    "aucun transport n'est dû, rien à provisionner "
+                                    "(décochez le transport)."}, status=409)
+        libelle = f"Transport course {course.numero} — prix convenu"
+        if retenue > 0.004:
+            libelle += (f" ({retenue:g} USD de transport des manquants déduits "
+                        f"du dû au transporteur)")
+        a_creer.append(("transport", libelle,
+                        transport_total, transport_total, course, None))
 
     for oid in frais_in.get("ordres") or []:
         from apps.approbations.models import OrdreDepense

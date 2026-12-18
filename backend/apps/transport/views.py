@@ -257,13 +257,39 @@ class ContratViewSet(MetierModelViewSet):
 
 
 # ═══ Fiches de course ════════════════════════════════════════════════
+def _recette_detail(c: Course) -> tuple[float, float, float]:
+    """(recette pleine, retenue manquants, quantité manquante). Le transport
+    des quantités manquantes à la réception de l'acheteur n'est pas dû au
+    transporteur (demande de Laurent) : ces sacs n'ayant pas été livrés, leur
+    transport est déduit de la facture — au prix de l'unité, ou au prorata
+    pour un forfait. La retenue n'apparaît qu'une fois la réception faite."""
+    if c.tarif_mode in ("voyage", "course", "forfait"):
+        plein = round(float(c.prix_unitaire), 2)
+    else:
+        base = float(c.tonnage_livre if c.tonnage_livre is not None
+                     else c.tonnage_prevu)
+        plein = round(base * float(c.prix_unitaire), 2)
+    if not c.commande_origine_id:
+        return plein, 0.0, 0.0
+    cmd = Commande.objects.filter(id=c.commande_origine_id).first()
+    r = intersociete_lib.reception_po_resume(cmd) if cmd else None
+    t = r["totaux"] if r else None
+    if not t or t["manquant"] <= 0:
+        return plein, 0.0, 0.0
+    constate = t["bon"] + t["mauvais"] + t["manquant"]
+    if c.tarif_mode in ("voyage", "course", "forfait"):
+        retenue = round(plein * t["manquant"] / constate, 2) if constate > 0 else 0.0
+    else:
+        retenue = round(t["manquant"] * float(c.prix_unitaire), 2)
+    return plein, min(retenue, plein), t["manquant"]
+
+
 def _recette(c: Course) -> float:
     """Recette de la course : forfait au voyage, ou prix × quantité dans
-    l'UNITÉ de la course (sacs, tonnes, m³…) — le ciment se tarife au sac."""
-    if c.tarif_mode in ("voyage", "course", "forfait"):
-        return round(float(c.prix_unitaire), 2)
-    base = float(c.tonnage_livre if c.tonnage_livre is not None else c.tonnage_prevu)
-    return round(base * float(c.prix_unitaire), 2)
+    l'UNITÉ de la course (sacs, tonnes, m³…) — le ciment se tarife au sac.
+    Manquants à la réception déduits (voir _recette_detail)."""
+    plein, retenue, _ = _recette_detail(c)
+    return round(plein - retenue, 2)
 
 
 def _reqs_course(c: Course) -> list[Requisition]:
@@ -1145,7 +1171,8 @@ class TransportViewSet(MetierViewSet):
 
             total_ht = total_tva = cout_total = 0.0
             for c in courses_l:
-                ht = _recette(c)
+                plein, retenue, qte_manquante = _recette_detail(c)
+                ht = round(plein - retenue, 2)
                 tva = round(ht * tva_taux / 100, 2)
                 cam = Camion.objects.filter(id=c.camion_id).first()
                 unite = c.unite or "tonnes"
@@ -1162,6 +1189,9 @@ class TransportViewSet(MetierViewSet):
                            f"{float(c.tonnage_livre or 0):g} {unite} livrés"]
                 if recu is not None:
                     details.append(f"{recu:g} {unite} reçus")
+                if retenue > 0.004:
+                    details.append(f"{qte_manquante:g} {unite} manquants : "
+                                   f"transport déduit −{retenue:g} $")
                 if cmd and cmd.reference_fournisseur:
                     details.append(f"réf. producteur {cmd.reference_fournisseur}")
                 des = (f"Transport {c.marchandise} — {c.origine} → {c.destination} "
