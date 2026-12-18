@@ -16,6 +16,7 @@
   "api/rh/simuler",
   "api/rh/simulations",
   "api/rh/decomptes",
+    "api/rh/decomptes/simuler",
   "api/rh/politique",
   "api/rh/avances-a-justifier",
   "api/rh/dettes",

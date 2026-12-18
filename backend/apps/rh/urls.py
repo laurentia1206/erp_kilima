@@ -14,6 +14,7 @@ urlpatterns = [
     path('rh/simuler', rh_paie_views.CalculPaieViewSet.as_view({'post': 'simuler'}, http_method_names=['post', 'options'], detail=False, basename='calcul_paie')),
     path('rh/simulations', rh_paie_views.SimulationViewSet.as_view({'get': 'list', 'post': 'create'}, http_method_names=['get', 'post', 'options'], detail=False, basename='simulation')),
     path('rh/decomptes', rh_paie_views.DecompteViewSet.as_view({'get': 'list', 'post': 'create'}, http_method_names=['get', 'post', 'options'], detail=False, basename='decompte')),
+    path('rh/decomptes/simuler', rh_paie_views.DecompteViewSet.as_view({'post': 'simuler_final'}, http_method_names=['post', 'options'], detail=False, basename='decompte')),
     path('rh/politique', rh_finances.PolitiqueViewSet.as_view({'get': 'list', 'post': 'create'}, http_method_names=['get', 'post', 'options'], detail=False, basename='politique')),
     path('rh/avances-a-justifier', rh_finances.AvanceJustifierViewSet.as_view({'get': 'sources'}, http_method_names=['get', 'options'], detail=False, basename='avance_justifier')),
     path('rh/dettes', rh_finances.DetteViewSet.as_view({'get': 'list', 'post': 'create'}, http_method_names=['get', 'post', 'options'], detail=False, basename='dette')),

@@ -368,3 +368,44 @@
 .park-card .actions-row .muted { margin-right: auto; font-size: 12px; align-self: center; }
 /* En-tete de zone (ex. Maintenance du parc sous la flotte). */
 .zone-hdr { margin: 22px 0 4px; }
+
+/* ----- Décompte final RH — gabarit de l'application autonome Décompte RH ----- */
+.document.decompte-final { background: #fff; max-width: 820px; margin: 0 auto; font-size: 13.5px; color: #111; }
+.document.decompte-final .entete { display: flex; justify-content: space-between; align-items: flex-start; font-size: 12.5px; color: #333; border-bottom: 2px solid #123a2e; padding-bottom: 8px; }
+.document.decompte-final .societe { display: flex; gap: 12px; align-items: flex-start; }
+.document.decompte-final .titre-bloc { text-align: right; }
+.document.decompte-final .titre { font-size: 19px; font-weight: 700; letter-spacing: 0.8px; color: #123a2e; }
+.document.decompte-final .periode { font-size: 14px; font-weight: 600; margin-top: 2px; }
+.document.decompte-final .petit { font-size: 11px; color: #666; margin-top: 3px; }
+.document.decompte-final h2.section { font-size: 13px; color: #123a2e; margin: 16px 0 4px; text-transform: none; display: flex; align-items: center; gap: 10px; }
+.document.decompte-final table { width: 100%; border-collapse: collapse; margin: 10px 0 16px; }
+.document.decompte-final th { background: #eef4f1; color: #123a2e; border: 1px solid #c9d6d0; padding: 7px 9px; font-size: 11.5px; text-align: left; }
+.document.decompte-final th.num { text-align: right; }
+.document.decompte-final td { border: 1px solid #d8e0dc; padding: 7px 9px; vertical-align: top; }
+.document.decompte-final td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.document.decompte-final .detail-calcul { color: #666; font-size: 11px; display: block; margin-top: 2px; font-weight: 400; }
+.document.decompte-final .ligne-total td { font-weight: 700; background: #f4f8f6; }
+.document.decompte-final .ligne-sous-net td { font-weight: 700; background: #eef4f1; }
+.document.decompte-final .ligne-net td { font-weight: 700; background: #123a2e; color: #fff; font-size: 14.5px; }
+.document.decompte-final .identite { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 30px; margin: 14px 0 6px; }
+.document.decompte-final .identite.compact { margin: 6px 0; }
+.document.decompte-final .identite div { display: flex; justify-content: space-between; border-bottom: 1px dotted #ccc; padding: 3px 0; font-size: 12.5px; }
+.document.decompte-final .identite span:first-child { color: #555; }
+.document.decompte-final .identite span:last-child { font-weight: 600; text-align: right; }
+.document.decompte-final .signatures { display: flex; justify-content: space-between; margin-top: 40px; gap: 30px; }
+.document.decompte-final .signatures > div { flex: 1; text-align: center; font-size: 12px; color: #333; }
+.document.decompte-final .signatures .trait { border-top: 1px solid #333; margin-top: 55px; padding-top: 5px; }
+.document.decompte-final .mention { font-size: 10.5px; color: #777; margin-top: 18px; border-top: 1px solid #ddd; padding-top: 8px; }
+.document.decompte-final .statut { font-size: 10.5px; padding: 2px 10px; border-radius: 20px; font-weight: 700; letter-spacing: 0.4px; }
+.document.decompte-final .statut.paye { background: #fdf1de; color: #a15c00; }
+.document.decompte-final .statut.apayer { background: #e2f5ec; color: #147a53; }
+.document.decompte-final .note-section { font-size: 11.5px; color: #555; margin: 4px 0 6px; line-height: 1.45; }
+.document.decompte-final .aucun { font-size: 12px; color: #777; font-style: italic; padding: 6px 2px; }
+.document.decompte-final .exo { color: #888; font-size: 11px; font-style: italic; }
+.document.decompte-final .barre { text-decoration: line-through; color: #999; margin-right: 6px; font-weight: 400; }
+.document.decompte-final .en-lettres { font-size: 12.5px; margin: 8px 0 2px; padding: 8px 10px; border: 1px dashed #9db8ad; border-radius: 4px; background: #f8fbfa; }
+.document.decompte-final table.charges td, .document.decompte-final table.charges th { font-size: 11.5px; padding: 5px 9px; }
+@media print {
+  .document.decompte-final .bloc.insecable { break-inside: avoid; page-break-inside: avoid; }
+  .document.decompte-final h2.section, .document.decompte-final .note-section { break-after: avoid; page-break-after: avoid; }
+}

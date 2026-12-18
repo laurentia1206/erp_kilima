@@ -11,6 +11,41 @@ from rest_framework.exceptions import ValidationError, NotFound
 from apps.rh.models import RHSimulation, RHDecompte, RHContrat
 from apps.rh.views import contexte, texte, sauver, simple, ident, agent_requis
 from apps.rh.calculs import simulation, decompte_brut
+from apps.rh import decompte_final
+
+
+def _agent_calcul(p, a, c):
+    """Fiche agent du calcul : identité depuis le dossier, rémunération
+    décomposée et situation familiale depuis la saisie contrôlée du RH
+    (préremplies des composantes du contrat côté écran)."""
+    agent = p.get('agent') or {}
+    if agent.get('categorie') not in ('classifie', 'maitrise', 'cadre'):
+        raise ValidationError('categorie : classifie, maitrise ou cadre.')
+    return {
+        'nom': a.nom, 'matricule': a.matricule, 'fonction': a.poste,
+        'typeContrat': (c.type_contrat or '').lower(),
+        'dateEngagement': a.date_engagement.isoformat(),
+        'devise': c.devise, 'categorie': agent.get('categorie'),
+        'salaireBase': agent.get('salaireBase'), 'primes': agent.get('primes'),
+        'indemniteLogement': agent.get('indemniteLogement'),
+        'indemniteTransport': agent.get('indemniteTransport'),
+        'autresAvantages': agent.get('autresAvantages'),
+        'personnesACharge': agent.get('personnesACharge'),
+    }
+
+
+def _calcul_decompte_final(request, sid):
+    p = request.data or {}
+    a = agent_requis(sid, p.get('agent_id'))
+    c = RHContrat.objects.filter(id=ident(p.get('contrat_id')), agent=a, societe_id=sid).first()
+    if not c:
+        raise ValidationError('Contrat de cet agent requis.')
+    agent = _agent_calcul(p, a, c)
+    params = decompte_final.params_decompte(sid)
+    r = decompte_final.calculer_decompte(p.get('donnees') or {}, agent, params)
+    if r.get('erreurs'):
+        raise ValidationError(' '.join(r['erreurs']))
+    return a, c, agent, r
 
 
 class CalculPaieViewSet(MetierViewSet):
@@ -52,6 +87,14 @@ class DecompteViewSet(MetierModelViewSet):
     queryset = RHDecompte.objects.none()
     serializer_class = RHDecompteSerializer
 
+    @action(detail=False, methods=['post'])
+    def simuler_final(self, request):
+        """Décompte final complet (législation RDC) sans enregistrement :
+        l'écran affiche le document détaillé avant de figer."""
+        sid, roles = contexte(request)
+        a, c, agent, r = _calcul_decompte_final(request, sid)
+        return Response({'agent': agent, 'resultat': r})
+
     def list(self, request):
         return self._traiter_decomptes(request)
 
@@ -64,7 +107,18 @@ class DecompteViewSet(MetierModelViewSet):
     def _traiter_decomptes(self, request):
         sid,roles=contexte(request)
         if request.method=='POST':
-            p=request.data;a=agent_requis(sid,p.get('agent_id'))
+            p=request.data
+            if (p.get('donnees') or {}).get('typeRupture'):
+                # Décompte final complet, figé à l'enregistrement (version 3).
+                a, c, agent, r = _calcul_decompte_final(request, sid)
+                donnees = p.get('donnees') or {}
+                obj = RHDecompte(societe_id=sid, agent=a, contrat=c,
+                                 date_depart=r['dateFin'], motif=r['typeRupture'],
+                                 parametres={'donnees': donnees, 'agent': agent},
+                                 resultat=r, statut='etabli')
+                sauver(obj, request, True)
+                return Response(simple(obj,['agent_id','date_depart','motif','parametres','resultat','statut','created_at']),status=201)
+            a=agent_requis(sid,p.get('agent_id'))
             c=RHContrat.objects.filter(id=ident(p.get('contrat_id')),agent=a,societe_id=sid).first()
             if not c: raise ValidationError('Contrat de cet agent requis.')
             param,r=decompte_brut(p,a,c)
