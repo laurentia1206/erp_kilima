@@ -93,6 +93,10 @@ def _creer_requisition(request):
     if not sid or not payload.get("objet") or not payload.get("lignes"):
         return refus({"detail": "societe_id, objet et lignes requis."}, status=422)
     assert_acces_societe(request.user, sid)
+    if getattr(request.user, "profil", "mixte") == "approbateur":
+        return refus({"detail": "Votre compte a le profil « approbateur » : il "
+                                "valide les demandes mais n'en initie pas "
+                                "(séparation des tâches)."}, status=403)
     societe = Societe.objects.filter(id=sid).first()
     if not societe:
         return refus({"detail": "Société introuvable."}, status=404)
@@ -262,6 +266,10 @@ class RequisitionViewSet(MetierModelViewSet):
         if not req:
             return refus({"detail": "Réquisition introuvable."}, status=404)
         roles = assert_acces_societe(request.user, req.societe_id)
+        if getattr(request.user, "profil", "mixte") == "executant":
+            return refus({"detail": "Votre compte a le profil « exécutant » : il "
+                                    "initie les opérations mais ne les valide pas "
+                                    "(séparation des tâches)."}, status=403)
         if req.statut not in ("soumise", "en_attente_info"):
             return refus({"detail": "Réquisition non éligible."}, status=409)
         palier = services.palier_pour_montant("requisition", "demande", req.societe_id,
@@ -314,6 +322,10 @@ class RequisitionViewSet(MetierModelViewSet):
         if not req:
             return refus({"detail": "Réquisition introuvable."}, status=404)
         roles = assert_acces_societe(request.user, req.societe_id)
+        if getattr(request.user, "profil", "mixte") == "executant":
+            return refus({"detail": "Votre compte a le profil « exécutant » : il "
+                                    "initie les opérations mais ne les valide pas "
+                                    "(séparation des tâches)."}, status=403)
         if req.statut not in ("soumise", "en_attente_info"):
             return refus({"detail": f"La demande n'est pas en attente de validation "
                                        f"(statut={req.statut})."}, status=409)
@@ -488,6 +500,10 @@ class OrdreDepenseViewSet(MetierModelViewSet):
         if not odp:
             return refus({"detail": "Ordre de dépense introuvable."}, status=404)
         roles = assert_acces_societe(request.user, odp.societe_id)
+        if getattr(request.user, "profil", "mixte") == "executant":
+            return refus({"detail": "Votre compte a le profil « exécutant » : il "
+                                    "initie les opérations mais ne les valide pas "
+                                    "(séparation des tâches)."}, status=403)
         if odp.statut != "a_valider":
             return refus({"detail": f"Statut non validable ({odp.statut})."}, status=409)
         dec = _decision_in(request.data)
@@ -1081,12 +1097,19 @@ class CentreApprobationViewSet(MetierViewSet):
     @action(detail=False, methods=['get'])
     def centre_approbation(self, request):
         """Ce qui attend la validation de l'utilisateur connecté (toutes sociétés)."""
+        from core.auth import roles_pour_societe
         rows = (UtilisateurSociete.objects.filter(utilisateur_id=request.user.id)
                 .values_list("societe_id", "societe__code", "societe__nom", "role__code"))
         contexte: dict = {}
         for sid, code, nom, role_code in rows:
             e = contexte.setdefault(sid, {"roles": set(), "code": code, "nom": nom})
             e["roles"].add(role_code)
+        # Un rôle personnalisé hérite des droits de son rôle de base : le
+        # centre doit voir les validations attendues du rôle hérité aussi
+        # (sinon le valideur « n'arrive pas à valider » — bug de Laurent).
+        for sid, e in contexte.items():
+            e["roles"] = roles_pour_societe(request.user, sid) or e["roles"]
+        profil_executant = getattr(request.user, "profil", "mixte") == "executant"
 
         requisitions_l: list[dict] = []
         ordres: list[dict] = []
@@ -1104,8 +1127,9 @@ class CentreApprobationViewSet(MetierViewSet):
                         "montant_total_usd": float(r.montant_total_usd)})
 
             # 1) Réquisitions dont la DEMANDE attend validation
-            for r in Requisition.objects.filter(societe_id=sid,
-                                                statut__in=["soumise", "en_attente_info"]):
+            # (un profil « exécutant » ne valide rien : rien à lister)
+            for r in ([] if profil_executant else Requisition.objects.filter(
+                    societe_id=sid, statut__in=["soumise", "en_attente_info"])):
                 if r.initiateur_id == request.user.id:
                     continue  # pas d'auto-validation
                 palier = services.palier_pour_montant("requisition", "demande", sid,
@@ -1128,7 +1152,8 @@ class CentreApprobationViewSet(MetierViewSet):
                     })
 
             # 2) Ordres de dépense dont la SORTIE DE FONDS attend validation
-            paliers_sf = services.load_paliers("ordre_depense", "sortie_fonds", sid)
+            paliers_sf = [] if profil_executant else \
+                services.load_paliers("ordre_depense", "sortie_fonds", sid)
             if paliers_sf:
                 for o in OrdreDepense.objects.filter(societe_id=sid, statut="a_valider"):
                     palier = domain.resolve_palier(o.montant_autorise_usd, paliers_sf)

@@ -28,6 +28,9 @@ class Role(models.Model):
     libelle = models.CharField(max_length=128)
     niveau = models.IntegerField(default=0)
     herite_de = models.CharField(max_length=32, null=True, blank=True)
+    # Menus visibles pour ce role (JSON, codes de core.permissions.MODULES).
+    # Vide/null = modules deduits du role de base (comportement historique).
+    modules = models.TextField(null=True, blank=True)
 
     class Meta:
         managed = True
@@ -43,6 +46,8 @@ class Utilisateur(models.Model):
     password_hash = models.CharField(max_length=128)
     telephone = models.CharField(max_length=32, null=True, blank=True)
     actif = models.BooleanField(default=True)
+    # mixte (defaut) | executant (ne valide pas) | approbateur (n'initie pas)
+    profil = models.CharField(max_length=16, default="mixte")
     last_login = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 

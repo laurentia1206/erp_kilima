@@ -72,6 +72,24 @@ def _hex(v) -> str:
     return uuidlib.UUID(str(v)).hex
 
 
+def _modules_valides(payload):
+    """Liste de modules du menu pour un rôle (None = pas de champ ; [] = tout
+    effacer). Refuse les codes hors catalogue core.permissions.MODULES."""
+    import json as json_lib
+
+    from .permissions import MODULES
+    if "modules" not in (payload or {}):
+        return None, None
+    mods = payload.get("modules")
+    if not isinstance(mods, list):
+        return None, "modules : liste de codes attendue."
+    mods = [str(m).strip() for m in mods if str(m).strip()]
+    inconnus = [m for m in mods if m not in MODULES]
+    if inconnus:
+        return None, f"Modules inconnus : {', '.join(sorted(inconnus))}."
+    return json_lib.dumps(sorted(set(mods))) if mods else "", None
+
+
 def _inserer_affectation(utilisateur_id, societe_id, role_id, site_id=None):
     """INSERT direct (PK composite hors de portée de l'ORM Django)."""
     with connection.cursor() as cur:
@@ -119,8 +137,12 @@ class RoleViewSet(MetierModelViewSet):
             herite = (payload.get("herite_de") or "").strip().upper() or None
             if herite and not Role.objects.filter(code=herite).exists():
                 return refus({"detail": f"Rôle de base {herite} inconnu."}, status=400)
+            mods, err = _modules_valides(payload)
+            if err:
+                return refus({"detail": err}, status=400)
             r = Role.objects.create(code=code, libelle=(payload.get("libelle") or "").strip(),
-                                    niveau=0, herite_de=herite)
+                                    niveau=0, herite_de=herite,
+                                    modules=mods or None)
             services.enregistrer_audit(request.user.id, "INSERT", "role", None, None,
                                        {"code": code, "herite_de": herite})
             return Response({"id": str(r.id), "code": r.code, "libelle": r.libelle,
@@ -131,8 +153,16 @@ class RoleViewSet(MetierModelViewSet):
         nb = {}
         for _, code in usages.items():
             nb[code] = nb.get(code, 0) + 1
+        import json as json_lib
+
+        def _mods(r):
+            try:
+                return json_lib.loads(r.modules) if r.modules else []
+            except ValueError:
+                return []
         return Response([{"id": str(r.id), "code": r.code, "libelle": r.libelle,
                           "herite_de": r.herite_de, "systeme": r.code in ROLES_SYSTEME,
+                          "modules": _mods(r),
                           "nb_affectations": nb.get(r.code, 0)}
                          for r in Role.objects.all().order_by("-niveau")])
 
@@ -177,6 +207,11 @@ class RoleViewSet(MetierModelViewSet):
             if herite and not Role.objects.filter(code=herite).exists():
                 return refus({"detail": f"Rôle de base {herite} inconnu."}, status=400)
             r.herite_de = herite
+        mods, err = _modules_valides(payload)
+        if err:
+            return refus({"detail": err}, status=400)
+        if mods is not None:
+            r.modules = mods or None
         r.save()
         return Response({"ok": True})
 
@@ -561,9 +596,14 @@ class UtilisateurViewSet(MetierModelViewSet):
             if Utilisateur.objects.filter(email=email).exists():
                 return refus({"detail": f"{email} existe déjà."}, status=409)
             with transaction.atomic():
+                profil = (payload.get("profil") or "mixte").strip().lower()
+                if profil not in ("mixte", "executant", "approbateur"):
+                    return refus({"detail": "profil : mixte, executant ou "
+                                            "approbateur."}, status=400)
                 u = Utilisateur.objects.create(
                     email=email, nom=(payload.get("nom") or "").strip(),
                     prenom=(payload.get("prenom") or "").strip() or None,
+                    profil=profil,
                     password_hash=bcrypt.hashpw(password.encode("utf-8")[:72],
                                                 bcrypt.gensalt()).decode("utf-8"),
                     created_at=services.maintenant())
@@ -589,6 +629,7 @@ class UtilisateurViewSet(MetierModelViewSet):
             affs = UtilisateurSociete.objects.filter(utilisateur_id=u.id)
             out.append({"id": str(u.id), "nom": u.nom, "prenom": u.prenom,
                         "email": u.email, "actif": bool(u.actif),
+                        "profil": u.profil or "mixte",
                         "affectations": sorted({f"{roles_d.get(a.role_id, '?')}"
                                                 f"@{socs.get(a.societe_id, '?')}"
                                                 for a in affs})})
@@ -624,6 +665,12 @@ class UtilisateurViewSet(MetierModelViewSet):
             if Utilisateur.objects.filter(email=email).exclude(id=u.id).exists():
                 return refus({"detail": f"{email} est déjà utilisé."}, status=409)
             u.email = email
+        if payload.get("profil"):
+            profil = str(payload["profil"]).strip().lower()
+            if profil not in ("mixte", "executant", "approbateur"):
+                return refus({"detail": "profil : mixte, executant ou approbateur."},
+                             status=400)
+            u.profil = profil
         if payload.get("actif") is not None:
             if u.id == request.user.id and not payload["actif"]:
                 return refus({"detail": "Impossible de se désactiver soi-même."},

@@ -77,6 +77,7 @@ class MeView(APIView):
         from .permissions import est_super_admin, ACTIONS
         from .models import PermissionModule, SuperAdministrateur
         return Response({"id": str(u.id), "email": u.email, "nom": u.nom, "prenom": u.prenom,
+            'profil': getattr(u, 'profil', None) or 'mixte',
             'super_administrateur':est_super_admin(u),
             'changer_mot_de_passe':SuperAdministrateur.objects.filter(utilisateur=u,changer_mot_de_passe=True).exists(),
             'permissions':{r.module:{a:getattr(r,a) for a in ACTIONS} for r in PermissionModule.objects.filter(utilisateur=u)}})
@@ -313,8 +314,29 @@ class SocieteViewSet(MetierModelViewSet):
         else:
             import json as json_lib
             from . import services
+            from .models import Role
+            def _mods(r):
+                try:
+                    return json_lib.loads(r.modules) if r.modules else None
+                except ValueError:
+                    return None
+            modules_par_role = {r.code: _mods(r) for r in Role.objects.all()}
+            roles_directs: dict = {}
+            for sid, _c, _n, role in rows:
+                roles_directs.setdefault(str(sid), []).append(role)
             for entry in out.values():
                 entry['roles']=sorted(roles_pour_societe(request.user,entry['id']))
+                # Restriction de menus : si TOUS les rôles directs de l'agent
+                # sur la société définissent leurs modules, l'union s'impose ;
+                # un rôle sans liste (les rôles système) = aucune restriction.
+                restriction: list | None = []
+                for rc in roles_directs.get(entry['id'], []):
+                    mods = modules_par_role.get(rc)
+                    if not mods:
+                        restriction = None
+                        break
+                    restriction = sorted(set(restriction) | set(mods))
+                entry['modules_autorises'] = restriction or None
                 # Modules masqués pour cette société (paramètre modules.masques,
                 # JSON) : le menu du navigateur les retire de l'affichage.
                 try:

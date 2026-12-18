@@ -13,8 +13,29 @@ function visibleModules() {
   const masques = (typeof societes !== "undefined" && typeof currentSocieteId !== "undefined"
     && societes.find((s) => s.id === currentSocieteId)?.modules_masques) || [];
   const cache = (v) => typeof Systeme !== "undefined" && masques.includes(Systeme.moduleVue(v));
-  return NAV.filter((g) => !g.roles || hasGlobal(...g.roles)).map((g) => ({
-    ...g, items: g.items.filter((it) => (!it.roles || hasGlobal(...it.roles)) && (typeof Systeme==='undefined'||Systeme.autorise(it.v)) && !cache(it.v)),
+  // Menus choisis rôle par rôle (Administration → Rôles) : si chaque rôle de
+  // l'agent définit ses menus, seule leur union s'affiche ; un rôle sans
+  // liste (rôles système) = aucun bornage. Le POS suit le module commercial.
+  let bornes = null;
+  if (typeof societes !== "undefined" && societes.length) {
+    bornes = [];
+    for (const s of societes) {
+      if (!s.modules_autorises) { bornes = null; break; }
+      bornes.push(...s.modules_autorises);
+    }
+  }
+  const profil = (typeof me !== "undefined" && me?.profil) || "mixte";
+  const permis = (v) => {
+    if (profil === "executant" && v === "approbation") return false;
+    if (profil === "approbateur" && v === "nouvelle-req") return false;
+    if (bornes === null || typeof Systeme === "undefined") return true;
+    const m = Systeme.moduleVue(v);
+    return !m || bornes.includes(m === "pos" ? "commercial" : m);
+  };
+  const accorde = (v) => bornes !== null && typeof Systeme !== "undefined"
+    && bornes.includes(Systeme.moduleVue(v) === "pos" ? "commercial" : Systeme.moduleVue(v));
+  return NAV.filter((g) => !g.roles || hasGlobal(...g.roles) || g.items.some((it) => accorde(it.v))).map((g) => ({
+    ...g, items: g.items.filter((it) => (!it.roles || hasGlobal(...it.roles) || accorde(it.v)) && (typeof Systeme==='undefined'||Systeme.autorise(it.v)) && !cache(it.v) && permis(it.v)),
   })).filter((g) => g.items.length);
 }
 

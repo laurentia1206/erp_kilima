@@ -5,9 +5,9 @@ import { amount } from '../../lib/operation-data';
 import { DataTable } from './data-table';
 import { OperationForm } from './operation-form';
 import { Dialog, ErrorNotice, message, useResource, type ScreenProps } from './shared';
-export interface ConfigRole { id: string; code: string; libelle: string; herite_de: string; systeme: boolean; nb_affectations: number }
+export interface ConfigRole { id: string; code: string; libelle: string; herite_de: string; systeme: boolean; modules?: string[]; nb_affectations: number }
 export interface ConfigCompany { id: string | null; code: string; nom: string; ville: string; rccm: string; id_nat: string; actif: boolean }
-export interface ConfigUser { id: string; nom: string; prenom: string; email: string; actif: boolean; affectations: string[] }
+export interface ConfigUser { id: string; nom: string; prenom: string; email: string; actif: boolean; profil?: string; affectations: string[] }
 interface Tier { id: string; montant_min_usd: number; montant_max_usd: number | null; libelle: string; approbateurs: { role_code: string; mode: string }[] }
 interface Parameter { id: string; cle: string; description: string; valeur: string }
 interface CompanyModule { code: string; libelle: string; masque: boolean }
