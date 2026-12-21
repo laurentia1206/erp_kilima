@@ -27,7 +27,7 @@ urlpatterns = [
     path("commercial/tarifs-regles", commercial_views.TarifRegleViewSet.as_view({'get': 'regles', 'post': 'regles'}, http_method_names=['get', 'post', 'options'], detail=False, basename='tarif_regle')),
     path("commercial/tarifs-regles/<uuid:regle_id>", commercial_views.TarifRegleViewSet.as_view({'patch': 'regle_detail'}, http_method_names=['patch', 'options'], detail=True, basename='tarif_regle')),
     path("commercial/points-vente", commercial_views.PointVenteViewSet.as_view({'get': 'list', 'post': 'create'}, http_method_names=['get', 'post', 'options'], detail=False, basename='point_vente')),
-    path("commercial/points-vente/<uuid:pv_id>", commercial_views.PointVenteViewSet.as_view({'patch': 'partial_update'}, http_method_names=['patch', 'options'], detail=True, basename='point_vente')),
+    path("commercial/points-vente/<uuid:pv_id>", commercial_views.PointVenteViewSet.as_view({'patch': 'partial_update', 'delete': 'destroy'}, http_method_names=['patch', 'delete', 'options'], detail=True, basename='point_vente')),
     path("commercial/pos/contexte", commercial_views.PointDeVenteViewSet.as_view({'get': 'contexte'}, http_method_names=['get', 'options'], detail=False, basename='point_de_vente')),
     path("commercial/pos/vente", commercial_views.PointDeVenteViewSet.as_view({'post': 'vente'}, http_method_names=['post', 'options'], detail=False, basename='point_de_vente')),
     path("commercial/pos/tickets", commercial_views.PointDeVenteViewSet.as_view({'get': 'tickets'}, http_method_names=['get', 'options'], detail=False, basename='point_de_vente')),

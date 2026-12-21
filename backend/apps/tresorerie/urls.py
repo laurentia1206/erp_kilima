@@ -6,8 +6,9 @@ from core import views as views
 urlpatterns = [
     path("beneficiaires", beneficiaires.BeneficiaireViewSet.as_view({'get': 'get_beneficiaires', 'post': 'post_beneficiaires'}, http_method_names=['get', 'post', 'options'], detail=False, basename='beneficiaire')),
     path("caisses", caisse_views.CaisseViewSet.as_view({'get': 'list', 'post': 'create'}, http_method_names=['get', 'post', 'options'], detail=False, basename='caisse')),
-    path("caisses/<uuid:caisse_id>", caisse_views.CaisseViewSet.as_view({'patch': 'partial_update'}, http_method_names=['patch', 'options'], detail=True, basename='caisse')),
-    path("comptes-bancaires", views.CompteBancaireViewSet.as_view({'get': 'list'}, http_method_names=['get', 'options'], detail=False, basename='compte_bancaire')),
+    path("caisses/<uuid:caisse_id>", caisse_views.CaisseViewSet.as_view({'patch': 'partial_update', 'delete': 'destroy'}, http_method_names=['patch', 'delete', 'options'], detail=True, basename='caisse')),
+    path("comptes-bancaires", caisse_views.CompteBancaireViewSet.as_view({'get': 'list', 'post': 'create'}, http_method_names=['get', 'post', 'options'], detail=False, basename='compte_bancaire')),
+    path("comptes-bancaires/<uuid:banque_id>", caisse_views.CompteBancaireViewSet.as_view({'patch': 'partial_update', 'delete': 'destroy'}, http_method_names=['patch', 'delete', 'options'], detail=True, basename='compte_bancaire')),
     path("caisse/journal", caisse_views.JournalCaisseViewSet.as_view({'get': 'caisse_journal'}, http_method_names=['get', 'options'], detail=False, basename='journal_caisse')),
     path("caisse/session/<uuid:session_id>/rapport-z", caisse_views.SessionCaisseViewSet.as_view({'get': 'rapport_z'}, http_method_names=['get', 'options'], detail=True, basename='session_caisse')),
     path("caisse/mouvement/<uuid:mvt_id>/bon", caisse_views.MouvementCaisseViewSet.as_view({'get': 'bon'}, http_method_names=['get', 'options'], detail=True, basename='mouvement_caisse')),

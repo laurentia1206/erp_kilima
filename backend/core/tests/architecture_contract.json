@@ -58,6 +58,7 @@
     "api/cuisine/consommations",
     "api/cuisine/rapport",
     "api/comptes-bancaires",
+    "api/comptes-bancaires/<uuid:banque_id>",
     "api/taux",
     "api/requisitions",
     "api/requisitions/<uuid:requisition_id>/detail",

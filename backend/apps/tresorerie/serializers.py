@@ -1,6 +1,7 @@
 """Schémas explicites des ressources ; mutations via les actions métier validées."""
 from rest_framework import serializers
 from apps.tresorerie.models import Caisse
+from apps.tresorerie.models import CompteBancaire
 from apps.tresorerie.models import MouvementCaisse
 from apps.tresorerie.models import SessionCaisse
 from apps.tresorerie.models import Transfert
@@ -10,6 +11,13 @@ class CaisseSerializer(serializers.ModelSerializer):
     class Meta:
         model = Caisse
         fields = ('id', 'societe_id', 'libelle', 'compte_comptable', 'est_principale', 'actif')
+        read_only_fields = fields
+
+
+class CompteBancaireSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = CompteBancaire
+        fields = ('id', 'societe_id', 'banque', 'numero_compte', 'devise', 'compte_comptable', 'actif')
         read_only_fields = fields
 
 

@@ -11,6 +11,7 @@ from rest_framework.decorators import action
 from core.viewsets import MetierModelViewSet, MetierViewSet
 from apps.tresorerie.models import Caisse
 from apps.tresorerie.serializers import CaisseSerializer
+from apps.tresorerie.serializers import CompteBancaireSerializer
 from apps.tresorerie.models import SessionCaisse
 from apps.tresorerie.serializers import SessionCaisseSerializer
 from apps.tresorerie.models import MouvementCaisse
@@ -23,7 +24,7 @@ from datetime import date
 from decimal import Decimal
 
 from django.db import transaction
-from django.db.models import Count, Sum
+from django.db.models import Count, Q, Sum
 from rest_framework.response import Response
 
 from apps.comptabilite import services as comptabilite
@@ -256,6 +257,46 @@ class CaisseViewSet(MetierModelViewSet):
             services.enregistrer_audit(request.user.id, "UPDATE", "caisse", c.id,
                                        avant, _caisse_dict(c))
         return Response(_caisse_dict(c))
+
+
+    def destroy(self, request, caisse_id):
+        """Supprime une caisse créée par erreur — uniquement si elle n'a
+        jamais servi (aucune session, aucun mouvement, aucune référence)."""
+        c = Caisse.objects.filter(id=caisse_id).first()
+        if not c:
+            return refus({"detail": "Caisse introuvable."}, status=404)
+        roles = assert_acces_societe(request.user, c.societe_id)
+        assert_role(roles, ROLES_GESTION_CAISSES)
+        if c.est_principale:
+            return refus({"detail": "La caisse principale ne peut pas être "
+                                    "supprimée."}, status=409)
+        from apps.approbations.models import BonReception
+        from apps.commercial.models import FraisFacture, FraisReception, PointVente
+        pv = PointVente.objects.filter(caisse_id=c.id).first()
+        if pv:
+            return refus({"detail": f"Le point de vente « {pv.libelle} » référence "
+                                    f"cette caisse — supprimez-le ou changez sa "
+                                    f"caisse d'abord."}, status=409)
+        utilisee = (SessionCaisse.objects.filter(caisse_id=c.id).exists()
+                    or MouvementCaisse.objects.filter(caisse_id=c.id).exists()
+                    or ControleCaisse.objects.filter(caisse_id=c.id).exists()
+                    or Transfert.objects.filter(
+                        Q(source_type="caisse", source_id=c.id)
+                        | Q(dest_type="caisse", dest_id=c.id)).exists()
+                    or BonReception.objects.filter(caisse_id=c.id).exists()
+                    or FraisFacture.objects.filter(caisse_id=c.id).exists()
+                    or FraisReception.objects.filter(caisse_id=c.id).exists())
+        if utilisee:
+            return refus({"detail": "Cette caisse a déjà servi (sessions, mouvements "
+                                    "ou paiements) : elle ne peut plus être supprimée. "
+                                    "Fermez-la plutôt (Caisse active : Non)."},
+                         status=409)
+        with transaction.atomic():
+            services.enregistrer_audit(request.user.id, "DELETE", "caisse", c.id,
+                                       {"libelle": c.libelle,
+                                        "compte": c.compte_comptable}, None)
+            c.delete()
+        return Response(status=204)
 
 
     @action(detail=True, methods=['post'])
@@ -944,6 +985,133 @@ class TransfertViewSet(MetierModelViewSet):
             services.enregistrer_audit(request.user.id, "TRANSFERT_REJETE", "transfert", t.id,
                                        None, {"motif": motif})
         return Response({"id": str(t.id), "statut": "rejete"})
+
+
+# ═══ Comptes bancaires (référentiel de trésorerie) ═══════════════════
+
+def _prochain_compte_banque(societe_id) -> str:
+    """Sous-compte 521x libre (SYSCOHADA 52 — banques locales)."""
+    pris = set(CompteBancaire.objects.filter(societe_id=societe_id)
+               .values_list("compte_comptable", flat=True))
+    for i in range(1, 10):
+        if f"521{i}" not in pris:
+            return f"521{i}"
+    return "521"
+
+
+def _banque_dict(b: CompteBancaire) -> dict:
+    return {"id": str(b.id),
+            "libelle": f"{b.banque} — {b.numero_compte or ''}".strip(" —"),
+            "devise": b.devise, "banque": b.banque,
+            "numero_compte": b.numero_compte,
+            "compte_comptable": b.compte_comptable, "actif": bool(b.actif)}
+
+
+class CompteBancaireViewSet(MetierModelViewSet):
+    """Comptes bancaires : liste pour les paiements, gestion (DFI/DG)."""
+    queryset = CompteBancaire.objects.none()
+    serializer_class = CompteBancaireSerializer
+    lookup_url_kwarg = 'banque_id'
+
+    def list(self, request):
+        sid = _societe_param(request)
+        assert_acces_societe(request.user, sid)
+        q = CompteBancaire.objects.filter(societe_id=sid)
+        if request.query_params.get("toutes") != "1":
+            q = q.filter(actif=True)
+        return Response([_banque_dict(b) for b in q.order_by("banque")])
+
+    def create(self, request):
+        sid = _societe_param(request)
+        roles = assert_acces_societe(request.user, sid)
+        assert_role(roles, ROLES_GESTION_CAISSES)
+        payload = request.data or {}
+        banque = (payload.get("banque") or "").strip()
+        if len(banque) < 2:
+            return refus({"detail": "banque requise (nom de l'établissement)."},
+                         status=422)
+        numero = (payload.get("numero_compte") or "").strip() or None
+        devise = (payload.get("devise") or "USD").strip().upper()
+        if devise not in ("USD", "CDF"):
+            return refus({"detail": "devise USD ou CDF."}, status=422)
+        if CompteBancaire.objects.filter(societe_id=sid, banque__iexact=banque,
+                                         numero_compte=numero, actif=True).exists():
+            return refus({"detail": f"Le compte « {banque}"
+                                    f"{' — ' + numero if numero else ''} » existe "
+                                    f"déjà."}, status=409)
+        compte = (payload.get("compte_comptable") or "").strip() \
+            or _prochain_compte_banque(sid)
+        if not compte.startswith("52"):
+            return refus({"detail": "Le compte d'une banque doit être en 52x "
+                                    "(banques SYSCOHADA)."}, status=422)
+        with transaction.atomic():
+            b = CompteBancaire.objects.create(societe_id=sid, banque=banque,
+                                              numero_compte=numero, devise=devise,
+                                              compte_comptable=compte)
+            _assurer_compte(sid, compte, f"Banque — {banque}")
+            services.enregistrer_audit(request.user.id, "INSERT", "compte_bancaire",
+                                       b.id, None, _banque_dict(b))
+        return Response(_banque_dict(b), status=201)
+
+    def partial_update(self, request, banque_id):
+        b = CompteBancaire.objects.filter(id=banque_id).first()
+        if not b:
+            return refus({"detail": "Compte bancaire introuvable."}, status=404)
+        roles = assert_acces_societe(request.user, b.societe_id)
+        assert_role(roles, ROLES_GESTION_CAISSES)
+        payload = request.data or {}
+        avant = _banque_dict(b)
+        if "banque" in payload:
+            banque = (payload["banque"] or "").strip()
+            if len(banque) < 2:
+                return refus({"detail": "banque requise."}, status=422)
+            b.banque = banque
+        if "numero_compte" in payload:
+            b.numero_compte = (payload["numero_compte"] or "").strip() or None
+        if "devise" in payload:
+            devise = (payload["devise"] or "").strip().upper()
+            if devise not in ("USD", "CDF"):
+                return refus({"detail": "devise USD ou CDF."}, status=422)
+            b.devise = devise
+        if "compte_comptable" in payload:
+            compte = (payload["compte_comptable"] or "").strip()
+            if not compte.startswith("52"):
+                return refus({"detail": "Le compte d'une banque doit être en 52x."},
+                             status=422)
+            b.compte_comptable = compte
+            _assurer_compte(b.societe_id, compte, f"Banque — {b.banque}")
+        if "actif" in payload and payload["actif"] is not None:
+            b.actif = bool(payload["actif"])
+        with transaction.atomic():
+            b.save()
+            services.enregistrer_audit(request.user.id, "UPDATE", "compte_bancaire",
+                                       b.id, avant, _banque_dict(b))
+        return Response(_banque_dict(b))
+
+    def destroy(self, request, banque_id):
+        """Supprime un compte bancaire créé par erreur — uniquement s'il n'a
+        jamais servi à un paiement, un transfert ou un virement de paie."""
+        b = CompteBancaire.objects.filter(id=banque_id).first()
+        if not b:
+            return refus({"detail": "Compte bancaire introuvable."}, status=404)
+        roles = assert_acces_societe(request.user, b.societe_id)
+        assert_role(roles, ROLES_GESTION_CAISSES)
+        from apps.approbations.models import BonReception
+        from apps.rh.models import RHPaiement
+        utilise = (BonReception.objects.filter(compte_bancaire_id=b.id).exists()
+                   or RHPaiement.objects.filter(compte_bancaire_id=b.id).exists()
+                   or Transfert.objects.filter(
+                       Q(source_type="banque", source_id=b.id)
+                       | Q(dest_type="banque", dest_id=b.id)).exists())
+        if utilise:
+            return refus({"detail": "Ce compte bancaire a déjà servi (paiements, "
+                                    "transferts ou paie) : il ne peut plus être "
+                                    "supprimé. Désactivez-le plutôt."}, status=409)
+        with transaction.atomic():
+            services.enregistrer_audit(request.user.id, "DELETE", "compte_bancaire",
+                                       b.id, _banque_dict(b), None)
+            b.delete()
+        return Response(status=204)
 
 
 # Anciens points d’entrée conservés pour les intégrations existantes.

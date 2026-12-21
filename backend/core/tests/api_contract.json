@@ -917,6 +917,7 @@
   {
     "route": "api/caisses/<uuid:caisse_id>",
     "methods": [
+      "delete",
       "options",
       "patch"
     ],
@@ -942,7 +943,33 @@
     "route": "api/comptes-bancaires",
     "methods": [
       "get",
-      "options"
+      "options",
+      "post"
+    ],
+    "authentication": [
+      "core.auth.JWTAuthentication"
+    ],
+    "permissions": [
+      "rest_framework.permissions.IsAuthenticated",
+      "core.permissions.PermissionsModules"
+    ],
+    "parsers": [
+      "rest_framework.parsers.JSONParser",
+      "rest_framework.parsers.FormParser",
+      "rest_framework.parsers.MultiPartParser"
+    ],
+    "renderers": [
+      "rest_framework.renderers.JSONRenderer",
+      "rest_framework.renderers.BrowsableAPIRenderer"
+    ],
+    "throttles": []
+  },
+  {
+    "route": "api/comptes-bancaires/<uuid:banque_id>",
+    "methods": [
+      "delete",
+      "options",
+      "patch"
     ],
     "authentication": [
       "core.auth.JWTAuthentication"
@@ -2617,6 +2644,7 @@
   {
     "route": "api/commercial/points-vente/<uuid:pv_id>",
     "methods": [
+      "delete",
       "options",
       "patch"
     ],

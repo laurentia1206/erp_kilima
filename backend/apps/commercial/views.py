@@ -1459,6 +1459,27 @@ class PointVenteViewSet(MetierModelViewSet):
         return Response(_pv_dict(p))
 
 
+    def destroy(self, request, pv_id):
+        """Supprime un point de vente créé par erreur — uniquement s'il n'a
+        jamais vendu (aucune facture, aucune addition de table)."""
+        p = PointVente.objects.filter(id=pv_id).first()
+        if not p:
+            return refus({"detail": "Point de vente introuvable."}, status=404)
+        _acces(request, p.societe_id)
+        if Facture.objects.filter(point_vente_id=p.id).exists() \
+                or AdditionTable.objects.filter(point_vente_id=p.id).exists():
+            return refus({"detail": "Ce point de vente a déjà enregistré des ventes "
+                                    "ou des additions : il ne peut plus être "
+                                    "supprimé. Désactivez-le plutôt (Point de "
+                                    "vente actif : Non)."}, status=409)
+        with transaction.atomic():
+            TableSalle.objects.filter(point_vente_id=p.id).delete()
+            services.enregistrer_audit(request.user.id, "DELETE", "point_vente",
+                                       p.id, _pv_dict(p), None)
+            p.delete()
+        return Response(status=204)
+
+
 class ArticleViewSet(MetierModelViewSet):
     """Ressource Article ; contrats HTTP et validations métier conservés."""
     queryset = Article.objects.all()
