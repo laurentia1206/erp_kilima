@@ -9,6 +9,12 @@ Copier **`Kilima360-Inventaire.html`** (un seul fichier) sur l'ordinateur du
 gestionnaire — clé USB, WhatsApp, e-mail. Il s'ouvre par **double-clic** dans
 n'importe quel navigateur et fonctionne **sans internet**.
 
+> ⚠ **Ne pas travailler dans un aperçu.** Si le fichier est ouvert par un lien
+> (aperçu Claude, WhatsApp, Drive…), rien n'est enregistré et les
+> téléchargements peuvent être bloqués : l'application affiche alors un bandeau
+> rouge qui explique quoi faire — télécharger le fichier (bouton ⬇ de
+> l'aperçu), le retrouver dans Téléchargements, puis l'ouvrir par double-clic.
+
 ## Utilisation par l'agent
 
 1. Choisir le site (les sites KAKO préchargent le catalogue de 526 articles)

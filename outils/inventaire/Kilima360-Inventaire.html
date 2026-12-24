@@ -66,6 +66,12 @@ dialog::backdrop{background:#18334299}
  .art{border:none;border-bottom:.5px solid #999;border-radius:0;margin:0;padding:4px 2px;break-inside:avoid}
  #printhead{display:block!important}
 }
+#avert{display:none;background:#7f1d1d;color:#fff;padding:12px 16px;font-size:14px;line-height:1.5}
+#avert b{display:block;font-size:15px;margin-bottom:2px}
+#avert button{margin-top:8px;background:#fff;border:none;color:#7f1d1d;font-weight:700}
+.pbar{height:5px;background:#ffffff2e;border-radius:4px;margin-top:5px;overflow:hidden}
+.pbar i{display:block;height:100%;background:var(--teal2);border-radius:4px;transition:width .3s}
+button.arme{color:#fff!important;background:#b42318!important;border-color:#b42318!important}
 #printhead{display:none;margin-bottom:10px}
 #printhead h1{margin:0;font-size:18px}
 .ptable{width:100%;border-collapse:collapse;font-size:12px}
@@ -84,6 +90,14 @@ dialog::backdrop{background:#18334299}
   <button class="gho hdr-m" id="b-menu">Exporter / outils</button>
 </header>
 <div id="toast"></div>
+
+<div id="avert" class="noprint">
+  <b>⚠ Vous êtes dans un APERÇU (Claude, WhatsApp, Drive…) : rien ne sera enregistré.</b>
+  Pour travailler : ① téléchargez le fichier avec le bouton ⬇ de l’aperçu (ou celui ci-dessous),
+  ② retrouvez <b style="display:inline">Kilima360-Inventaire.html</b> dans Téléchargements,
+  ③ ouvrez-le par <b style="display:inline">double-clic</b> — il marche ensuite sans internet et enregistre tout seul.
+  <br><button id="b-telapp">⬇ Télécharger l’application sur cet ordinateur</button>
+</div>
 
 <div id="printhead">
   <h1>Inventaire physique — <span id="p-site"></span></h1>
@@ -210,34 +224,63 @@ const PREFIXE = 'k360_inv_site:';
 const CLE_ANCIENNE = 'k360_inventaire_v1';
 const CLE_DERNIER = 'k360_dernier_site';
 const $ = s => document.querySelector(s);
+// Stockage : localStorage quand il est disponible (fichier ouvert normalement),
+// sinon mémoire de secours — cas des APERÇUS (Claude, WhatsApp, Drive…) qui
+// bloquent l'enregistrement local : l'application reste utilisable pour
+// regarder, mais rien n'est gardé, et un bandeau l'explique.
+let STOCK, APERCU = false;
+try { const t = '__k360_test__'; localStorage.setItem(t, '1'); localStorage.removeItem(t); STOCK = localStorage; }
+catch (e) {
+  APERCU = true;
+  const mem = {};
+  STOCK = { get length() { return Object.keys(mem).length; },
+            key: i => Object.keys(mem)[i] ?? null,
+            getItem: k => (k in mem ? mem[k] : null),
+            setItem: (k, v) => { mem[k] = String(v); },
+            removeItem: k => { delete mem[k]; } };
+}
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const num = v => { const n = Number(String(v).replace(',', '.')); return Number.isFinite(n) && n >= 0 ? n : null; };
 const fmt = n => new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 3 }).format(n);
 const maintenant = () => new Date().toISOString();
 
+// Aucune erreur silencieuse : si le programme casse (aperçu restrictif,
+// navigateur trop ancien), l'agent voit un message au lieu de boutons morts.
+window.addEventListener('error', ev => { try {
+  toast('⚠ Erreur du programme : ' + (ev.message || 'inconnue') + '. Si vous êtes dans un aperçu, téléchargez le fichier (bouton ⬇) et ouvrez-le par double-clic.');
+} catch (e) {} });
+
 let etat = null;  // {site, agent, catalogueCharge, debut, nouveaux:[...], comptages:{REF:[{q,lieu,t}]}, mouvements:{REF:[{s,q,motif,note,t}]}}
 let courant = null; // référence en cours de comptage
 
-function sauver() { try { localStorage.setItem(PREFIXE + etat.site, JSON.stringify(etat)); localStorage.setItem(CLE_DERNIER, etat.site); } catch (e) { alert('Enregistrement local impossible : ' + e.message + '\nUtilisez « 💾 Enregistrer la journée » pour ne rien perdre.'); } }
-function chargerSite(site) { try { const b = localStorage.getItem(PREFIXE + site); const d = b ? JSON.parse(b) : null; if (d) d.mouvements = d.mouvements || {}; return d; } catch { return null; } }
+function sauver() { try { STOCK.setItem(PREFIXE + etat.site, JSON.stringify(etat)); STOCK.setItem(CLE_DERNIER, etat.site); } catch (e) { toast('⚠ Enregistrement local impossible : ' + e.message + ' — utilisez « 💾 Enregistrer la journée » pour ne rien perdre.'); } }
+function chargerSite(site) { try { const b = STOCK.getItem(PREFIXE + site); const d = b ? JSON.parse(b) : null; if (d) d.mouvements = d.mouvements || {}; return d; } catch { return null; } }
 function listerEnCours() {
   const l = [];
-  for (let i = 0; i < localStorage.length; i++) {
-    const k = localStorage.key(i);
+  for (let i = 0; i < STOCK.length; i++) {
+    const k = STOCK.key(i);
     if (k && k.startsWith(PREFIXE)) { const d = chargerSite(k.slice(PREFIXE.length)); if (d && d.site) l.push(d); }
   }
   return l.sort((a, b) => a.site.localeCompare(b.site, 'fr'));
 }
 // Migration : les anciennes versions gardaient un seul comptage sous CLE_ANCIENNE.
 function migrerAncien() { try {
-  const b = localStorage.getItem(CLE_ANCIENNE); if (!b) return;
+  const b = STOCK.getItem(CLE_ANCIENNE); if (!b) return;
   const d = JSON.parse(b);
-  if (d && d.site && !localStorage.getItem(PREFIXE + d.site)) { localStorage.setItem(PREFIXE + d.site, b); localStorage.setItem(CLE_DERNIER, d.site); }
-  localStorage.removeItem(CLE_ANCIENNE);
+  if (d && d.site && !STOCK.getItem(PREFIXE + d.site)) { STOCK.setItem(PREFIXE + d.site, b); STOCK.setItem(CLE_DERNIER, d.site); }
+  STOCK.removeItem(CLE_ANCIENNE);
 } catch {} }
 let toastT = null;
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toastT); toastT = setTimeout(() => t.style.display = 'none', 6000); }
+// Confirmation sans window.confirm (bloqué dans certains aperçus et peu
+// visible sur tablette) : le 1er clic arme le bouton, le 2e exécute.
+function armer(b, texte, action) {
+  if (b.dataset.arme) { clearTimeout(b._t); delete b.dataset.arme; action(); return; }
+  b.dataset.arme = '1'; const avant = b.textContent;
+  b.textContent = texte; b.classList.add('arme');
+  b._t = setTimeout(() => { delete b.dataset.arme; b.textContent = avant; b.classList.remove('arme'); }, 4000);
+}
 
 function articles() {
   const base = etat.catalogueCharge ? CATALOGUE : [];
@@ -256,7 +299,8 @@ function entete() {
   $('#h-site').textContent = `${etat.site} · ${etat.agent}`;
   const arts = articles(), faits = comptes().length;
   const lignes = Object.values(etat.comptages).reduce((s, l) => s + l.length, 0);
-  $('#h-stats').innerHTML = `<b>${faits}</b> / ${arts.length} articles comptés<br>${lignes} ligne(s) de comptage`;
+  const pct = arts.length ? Math.min(100, Math.round(faits / arts.length * 100)) : 0;
+  $('#h-stats').innerHTML = `<b>${faits}</b> / ${arts.length} articles comptés · ${lignes} ligne(s)<div class="pbar"><i style="width:${pct}%"></i></div>`;
 }
 function rendre() {
   entete();
@@ -268,6 +312,11 @@ function rendre() {
     if (filtre === 'comptes' && !n) return false;
     if (filtre === 'nouveaux' && !a.nouveau) return false;
     return !q || norm(a.reference + ' ' + a.designation + ' ' + (a.categorie || '')).includes(q);
+  });
+  // Pertinence : ce qui COMMENCE par la recherche passe devant ce qui la contient.
+  if (q) arts.sort((a, b) => {
+    const r = x => (norm(x.reference).startsWith(q) || norm(x.designation).startsWith(q)) ? 0 : 1;
+    return r(a) - r(b) || a.designation.localeCompare(b.designation, 'fr');
   });
   const vue = arts.slice(0, 300);
   $('#liste').innerHTML = vue.map(a => {
@@ -299,12 +348,11 @@ function rendreComptages() {
   $('#dc-liste').innerHTML = l.length ? `<b>Déjà compté : ${fmt(totalDe(courant))}</b>` + l.map((c, i) =>
     `<div class="cpt"><span>${fmt(c.q)}${c.lieu ? ' — ' + esc(c.lieu) : ''}<br><small class="muted">${new Date(c.t).toLocaleString('fr-FR')}</small></span><button data-suppr="${i}">Retirer</button></div>`).join('')
     : '<span class="muted">Aucun comptage pour cet article.</span>';
-  document.querySelectorAll('[data-suppr]').forEach(b => b.onclick = () => {
-    if (!confirm('Retirer cette ligne de comptage ?')) return;
+  document.querySelectorAll('[data-suppr]').forEach(b => b.onclick = () => armer(b, 'Confirmer ?', () => {
     etat.comptages[courant].splice(Number(b.dataset.suppr), 1);
     if (!etat.comptages[courant].length) delete etat.comptages[courant];
     sauver(); rendreComptages(); rendre();
-  });
+  }));
 }
 function validerComptage() {
   const q = num($('#dc-qte').value);
@@ -329,12 +377,11 @@ function rendreMouvements() {
   $('#dm-liste').innerHTML = l.length ? `<b>Mouvements saisis (net ${netMouvements(courant) >= 0 ? '+' : ''}${fmt(netMouvements(courant))}) :</b>` + l.map((m, i) =>
     `<div class="cpt"><span>${m.s === 'entree' ? '+' : '−'}${fmt(m.q)} — ${esc(m.motif)}${m.note ? ' · ' + esc(m.note) : ''}<br><small class="muted">${new Date(m.t).toLocaleString('fr-FR')}</small></span><button data-msuppr="${i}">Retirer</button></div>`).join('')
     : '<span class="muted">Aucun mouvement enregistré pour cet article.</span>';
-  document.querySelectorAll('[data-msuppr]').forEach(b => b.onclick = () => {
-    if (!confirm('Retirer ce mouvement ?')) return;
+  document.querySelectorAll('[data-msuppr]').forEach(b => b.onclick = () => armer(b, 'Confirmer ?', () => {
     etat.mouvements[courant].splice(Number(b.dataset.msuppr), 1);
     if (!etat.mouvements[courant].length) delete etat.mouvements[courant];
     sauver(); rendreMouvements(); rendre();
-  });
+  }));
 }
 function validerMouvement() {
   const q = num($('#dm-qte').value);
@@ -362,9 +409,12 @@ function creerArticle() {
 
 // ── Exports ──────────────────────────────────────────────────────────
 function telecharger(nom, contenu, type) {
-  const url = URL.createObjectURL(new Blob([contenu], { type }));
-  const a = document.createElement('a'); a.href = url; a.download = nom; a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 20000);
+  try {
+    const url = URL.createObjectURL(new Blob([contenu], { type }));
+    const a = document.createElement('a'); a.href = url; a.download = nom; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 20000);
+    if (APERCU) toast('Si aucun fichier n’apparaît dans Téléchargements, l’aperçu bloque le téléchargement : utilisez son bouton ⬇ pour récupérer l’application et ouvrez-la par double-clic.');
+  } catch (e) { toast('⚠ Téléchargement impossible ici (' + e.message + '). Ouvrez le fichier par double-clic sur l’ordinateur.'); }
 }
 const slug = () => (etat.site + '-' + new Date().toISOString().slice(0, 10)).replace(/[^\w-]+/g, '_');
 function lignesExport() {
@@ -424,7 +474,7 @@ function reprendreFichier(apres) {
       if (!d || typeof d !== 'object' || !d.site || !d.comptages) throw new Error('Ce fichier n’est pas une sauvegarde d’inventaire.');
       etat = { site: String(d.site), agent: String(d.agent || ''), catalogueCharge: !!d.catalogueCharge, debut: d.debut || maintenant(), nouveaux: Array.isArray(d.nouveaux) ? d.nouveaux : [], comptages: d.comptages && typeof d.comptages === 'object' ? d.comptages : {}, mouvements: d.mouvements && typeof d.mouvements === 'object' ? d.mouvements : {} };
       sauver(); demarrerUI(); apres && apres();
-    } catch (e) { alert('Lecture impossible : ' + e.message); } };
+    } catch (e) { toast('⚠ Lecture impossible : ' + e.message); } };
     r.readAsText(f);
   };
   inp.click();
@@ -445,7 +495,7 @@ function demarrerUI() {
 function nbComptes(d) { return Object.keys(d.comptages || {}).filter(r => (d.comptages[r] || []).length).length; }
 function afficherConfig() {
   if (etat) sauver();
-  etat = null; localStorage.removeItem(CLE_DERNIER);
+  etat = null; STOCK.removeItem(CLE_DERNIER);
   $('#ecran-main').style.display = 'none';
   $('#ecran-config').style.display = '';
   document.querySelectorAll('.hdr-m').forEach(b => b.style.display = 'none');
@@ -459,7 +509,12 @@ function afficherConfig() {
   });
   $('#c-site').onchange();
 }
+// Copie exacte de l'application telle que livrée, pour le bouton
+// « Télécharger l'application » du bandeau d'aperçu.
+const SOURCE_HTML = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
 document.addEventListener('DOMContentLoaded', () => {
+  if (APERCU) $('#avert').style.display = 'block';
+  $('#b-telapp').onclick = () => telecharger('Kilima360-Inventaire.html', SOURCE_HTML, 'text/html');
   document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
   $('#c-site').onchange = () => {
     const brut = $('#c-site').value;
@@ -495,19 +550,20 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#dm-note').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); validerMouvement(); } });
   $('#dc-qte').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); validerComptage(); } });
   $('#dc-lieu').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); validerComptage(); } });
-  $('#b-menu').onclick = () => { if (!etat) { alert('Commencez d’abord l’inventaire (site + agent).'); return; } $('#do-resume').textContent = `${comptes().length} article(s) compté(s) — ${Object.values(etat.comptages).reduce((s, l) => s + l.length, 0)} ligne(s).`; $('#o-err').textContent = ''; $('#d-outils').showModal(); };
+  $('#b-menu').onclick = () => { if (!etat) { toast('Commencez d’abord l’inventaire (site + agent).'); return; } $('#do-resume').textContent = `${comptes().length} article(s) compté(s) — ${Object.values(etat.comptages).reduce((s, l) => s + l.length, 0)} ligne(s).`; $('#o-err').textContent = ''; $('#d-outils').showModal(); };
   $('#b-save').onclick = () => { if (!etat) return; sauver(); sauvegarderTravail(); };
   $('#b-retour').onclick = afficherConfig;
   $('#o-k360').onclick = exportK360; $('#o-csv').onclick = exportCSV; $('#o-print').onclick = imprimer;
   $('#o-save').onclick = sauvegarderTravail;
   $('#o-load').onclick = () => reprendreFichier(() => $('#d-outils').close());
-  $('#o-reset').onclick = () => {
-    if (!confirm(`Effacer les comptages du site « ${etat.site} » sur cet ordinateur ?\nUne sauvegarde va d’abord être téléchargée.\n(Les autres sites ne sont pas touchés.)`)) return;
-    if (etat && comptes().length) sauvegarderTravail();
-    localStorage.removeItem(PREFIXE + etat.site); localStorage.removeItem(CLE_DERNIER); location.reload();
-  };
+  $('#o-reset').onclick = e => armer(e.target, 'Cliquer à nouveau pour EFFACER ce site', () => {
+    if (comptes().length) sauvegarderTravail();   // copie de secours d'abord
+    STOCK.removeItem(PREFIXE + etat.site); STOCK.removeItem(CLE_DERNIER);
+    etat = null; $('#d-outils').close(); afficherConfig();
+    toast('Comptage effacé pour ce site (les autres sites ne sont pas touchés).');
+  });
   migrerAncien();
-  const dernier = localStorage.getItem(CLE_DERNIER);
+  const dernier = STOCK.getItem(CLE_DERNIER);
   const repris = dernier ? chargerSite(dernier) : null;
   if (repris && repris.site) { etat = repris; demarrerUI(); }
   else afficherConfig();
