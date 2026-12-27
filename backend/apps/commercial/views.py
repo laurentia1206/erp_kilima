@@ -371,6 +371,9 @@ def _creer_facture(request, sid):
             taux = l["taux_tva"] if l.get("taux_tva") is not None else \
                 (float(art.taux_tva) if art else defaut_tva)
             if art is not None and not art.assujetti_tva:
+                if float(taux or 0) > 0:
+                    return refus({"detail": _refus_non_assujetti(art, taux)},
+                                 status=422)
                 taux = 0.0
             qte = float(l.get("qte", 0))
             res_tarif = None
@@ -743,6 +746,16 @@ NATURES_VENTE = ("marchandise", "plat")
 PREFIXES_TIERS = {"client": "CLI", "fournisseur": "FRS", "agent": "AGT"}
 
 
+def _refus_non_assujetti(art, taux):
+    """La fiche article fait foi : un taux saisi sur un article non assujetti
+    est refusé clairement plutôt qu'écrasé à 0 sans prévenir."""
+    return (f"{art.code} — {art.designation} est marqué « non assujetti à la "
+            f"TVA » dans sa fiche article : impossible d'appliquer "
+            f"{float(taux):g} %. Mettez la TVA de la ligne à 0, ou modifiez "
+            f"d'abord la fiche article (Assujetti TVA : Oui, avec le taux "
+            f"voulu) puis recommencez.")
+
+
 def _erreur_nature(art, sens):
     """Message de refus si la nature de l'article ne convient pas au sens du
     document ('vente' ou 'achat') ; None sinon. Les plats / produits maison
@@ -778,6 +791,9 @@ def _lignes_commande_depuis(payload, cmd_id, societe_id):
         taux = l["taux_tva"] if l.get("taux_tva") is not None else \
             (float(art.taux_tva) if art else defaut_tva)
         if art is not None and not art.assujetti_tva:
+            if float(taux or 0) > 0:
+                from rest_framework.exceptions import ValidationError
+                raise ValidationError(_refus_non_assujetti(art, taux))
             taux = 0.0
         total += round(float(l.get("qte", 0)) * float(l.get("prix_unitaire", 0)), 2)
         LigneCommande.objects.create(
